@@ -323,7 +323,7 @@ export const archivioRicerche: ArchivioEsecuzioni & ArchivioRicerchePerTema = {
   },
 
   async temiDaCercare() {
-    return db.select({ id: tema.id, nome: tema.nome }).from(tema).orderBy(asc(tema.nome));
+    return db.select({ id: tema.id, nome: tema.nome }).from(tema).where(eq(tema.monitorato, true)).orderBy(asc(tema.nome));
   },
 
   // Il cast ::integer serve: con il driver HTTP i parametri nel VALUES raw
@@ -399,6 +399,10 @@ export const archivioRicerche: ArchivioEsecuzioni & ArchivioRicerchePerTema = {
       .select({ id: settore.id, nome: settore.nome, descrizione: settore.descrizione })
       .from(settore)
       .orderBy(asc(settore.nome));
+  },
+
+  async ambito() {
+    return (await db.select({ nome: tema.nome }).from(tema).where(eq(tema.monitorato, true)).orderBy(asc(tema.nome))).map((t) => t.nome);
   },
 
   async nomiTemi() {

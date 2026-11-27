@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ORA, dipendenzePerTema } from "./agente-finto";
+import { ORA, dipendenze, dipendenzePerTema } from "./agente-finto";
+import { avviaEsecuzione } from "./esecuzione";
 import { ErroreParallel } from "./parallel";
 import { elaboraWebhook } from "./ricerca-fonte";
 import { avviaRicerchePerTema } from "./ricerca-tema";
@@ -217,4 +218,36 @@ test("webhook: una Ricerca per Fonte ufficiale che conferma lo Stato imposta la 
 test("statoVerificato: vero solo con la data di conferma", () => {
   assert.equal(statoVerificato(null), false);
   assert.equal(statoVerificato(ORA), true);
+});
+
+// ---- Ambito: i Temi monitorati delimitano cosa si cerca ----
+
+test("ambito: la Ricerca per Fonte cerca solo dentro i Temi monitorati", async () => {
+  const { archivio, client, deps } = dipendenze();
+  archivio.fonti = [{ id: 1, nome: "EUR-Lex", url: "https://eur-lex.europa.eu/", tipo: "ufficiale", ultimaPartitaIl: null }];
+  archivio.ambitoMonitorato = ["Pesca sostenibile"];
+
+  await avviaEsecuzione(deps);
+
+  assert.match(client.richieste[0].input, /Ambito: .*Pesca sostenibile\. Ignora tutto il resto/);
+});
+
+test("ambito: senza Temi monitorati la Ricerca per Fonte non ha filtro", async () => {
+  const { archivio, client, deps } = dipendenze();
+  archivio.fonti = [{ id: 1, nome: "EUR-Lex", url: "https://eur-lex.europa.eu/", tipo: "ufficiale", ultimaPartitaIl: null }];
+
+  await avviaEsecuzione(deps);
+
+  assert.equal(client.richieste[0].input.includes("Ambito:"), false);
+});
+
+test("ambito: la Ricerca generale resta dentro l'ambito, quella per Tema cerca solo il suo Tema", async () => {
+  const { archivio, client, deps } = conTemi(["Pesca sostenibile"]);
+  archivio.ambitoMonitorato = ["Pesca sostenibile"];
+
+  await avviaRicerchePerTema(deps);
+
+  assert.ok(client.richieste[0].input.includes("sul tema «Pesca sostenibile»"));
+  assert.equal(client.richieste[0].input.includes("Ambito:"), false);
+  assert.match(client.richieste[1].input, /Ambito: .*Pesca sostenibile/);
 });

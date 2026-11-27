@@ -65,6 +65,8 @@ export interface ArchivioRicerche {
   statiAtti(): Promise<StatoAtto[]>;
   settoriCatalogo(): Promise<SettoreConDescrizione[]>;
   nomiTemi(): Promise<string[]>;
+  // Nomi dei Temi monitorati: l'ambito delle Ricerche. Vuoto = nessun filtro.
+  ambito(): Promise<string[]>;
   // Atomica: crea gli Atti nuovi (quelli con identificativo già presente si
   // saltano) con Settori, Temi e storico dello Stato, salva le Notizie nuove
   // (gli URL già presenti si saltano) con i collegamenti, applica i cambi di
@@ -110,6 +112,7 @@ export function istruzioni(
   dal: string,
   settori: readonly SettoreConDescrizione[],
   temi: readonly string[],
+  ambito: readonly string[] = [],
 ): string {
   const tipo = fonte.tipo === "ufficiale" ? "una fonte ufficiale" : "una fonte editoriale";
   return [
@@ -121,8 +124,18 @@ export function istruzioni(
     `Per ogni articolo riporta gli atti normativi citati con il loro identificativo ufficiale (CELEX, COM, numero e anno), anche se l'articolo non lo scrive, purché tu ne sia certo. Non riportare come atti rapporti, consultazioni o documenti di lavoro.`,
     `Elenca in atti_candidati ogni atto normativo con identificativo ufficiale citato negli articoli, una sola volta anche se citato in più articoli, con i dati ricavati dal testo ufficiale quando lo trovi. Se due articoli sono in disaccordo su un dato (per esempio lo Stato), scegli la versione della fonte più autorevole e descrivi il disaccordo in discrepanze, indicando chi dice cosa. In da_notizia metti l'URL dell'articolo da cui hai preso i dati. Non elencare gli atti abrogati.`,
     `In cambi_di_stato elenca gli atti di cui la fonte riporta un nuovo stato dell'iter (per esempio «entrato in vigore», «modificato», «abrogato») con la data del cambio e l'identificativo ufficiale; anche gli atti abrogati vanno qui. Non indovinare: solo cambi che la fonte afferma e data alla mano.`,
+    ...righeAmbito(ambito),
     ...righeCatalogo(settori, temi),
   ].join("\n");
+}
+
+// L'ambito delimita cosa cercare, per non spendere token su argomenti che non
+// interessano. Senza Temi monitorati non c'è filtro.
+export function righeAmbito(ambito: readonly string[]): string[] {
+  if (ambito.length === 0) return [];
+  return [
+    `Ambito: considera solo contenuti e atti che riguardano questi temi: ${ambito.join(", ")}. Ignora tutto il resto, anche se riguarda normativa di sostenibilità. Un atto fuori ambito non è un atto candidato e una Notizia fuori ambito non va riportata.`,
+  ];
 }
 
 // Le istruzioni sui Settori e sui Temi esistenti, uguali per ogni Ricerca.
@@ -169,16 +182,17 @@ export async function avviaRicercaPerFonte(
   ricerca: RicercaRegistrata,
   deps: DipendenzeRicerca,
 ): Promise<EsitoAvvio> {
-  const [ultimaRiuscita, settori, temi] = await Promise.all([
+  const [ultimaRiuscita, settori, temi, ambito] = await Promise.all([
     deps.archivio.ultimaRicercaRiuscita(fonte.id),
     deps.archivio.settoriCatalogo(),
     deps.archivio.nomiTemi(),
+    deps.archivio.ambito(),
   ]);
   const dal = finestraRicerca(ultimaRiuscita, ricerca.avviataIl);
   // Fuori dal try: un errore di configurazione (URL del webhook mancante) non
   // è un problema di Parallel e non va registrato come tale.
   const richiesta: RichiestaTaskRun = {
-    input: istruzioni(fonte, dal, settori, temi),
+    input: istruzioni(fonte, dal, settori, temi, ambito),
     processor: PROCESSORE,
     task_spec: { output_schema: { type: "json", json_schema: schemaOutputParallel() } },
     source_policy: { include_domains: [dominio(fonte.url)], after_date: dal },

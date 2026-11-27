@@ -15,6 +15,7 @@ import {
   type SettoreConDescrizione,
   avviaRun,
   finestraRicerca,
+  righeAmbito,
   righeCatalogo,
 } from "./ricerca-fonte";
 
@@ -31,6 +32,7 @@ function istruzioniTema(
   dal: string,
   settori: readonly SettoreConDescrizione[],
   temi: readonly string[],
+  ambito: readonly string[],
 ): string {
   const cosa =
     soggetto.tipo === "tema"
@@ -45,6 +47,8 @@ function istruzioniTema(
     `Per ogni articolo riporta gli atti normativi citati con il loro identificativo ufficiale (CELEX, COM, numero e anno), anche se l'articolo non lo scrive, purché tu ne sia certo. Non riportare come atti rapporti, consultazioni o documenti di lavoro.`,
     `Elenca in atti_candidati ogni atto normativo con identificativo ufficiale citato negli articoli, una sola volta, con lo Stato così come lo riportano le pagine trovate. In da_notizia metti l'URL dell'articolo da cui hai preso i dati. Se due pagine sono in disaccordo su un dato, descrivi il disaccordo in discrepanze. Non elencare gli atti abrogati.`,
     `Lascia vuoto cambi_di_stato: questa Ricerca non cambia lo Stato degli atti già noti.`,
+    // Il Tema monitorato è già il suo ambito; la Ricerca generale resta dentro l'ambito.
+    ...(soggetto.tipo === "generale" ? righeAmbito(ambito) : []),
     ...righeCatalogo(settori, temi),
   ].join("\n");
 }
@@ -57,14 +61,15 @@ export async function avviaRicercaPerTema(
   ricerca: RicercaRegistrata,
   deps: DipendenzeRicerca,
 ): Promise<EsitoAvvio> {
-  const [ultimaRiuscita, settori, temi] = await Promise.all([
+  const [ultimaRiuscita, settori, temi, ambito] = await Promise.all([
     deps.archivio.ultimaRicercaRiuscitaPerTema(soggetto.tipo === "tema" ? soggetto.id : null),
     deps.archivio.settoriCatalogo(),
     deps.archivio.nomiTemi(),
+    deps.archivio.ambito(),
   ]);
   const dal = finestraRicerca(ultimaRiuscita, ricerca.avviataIl);
   const richiesta: RichiestaTaskRun = {
-    input: istruzioniTema(soggetto, dal, settori, temi),
+    input: istruzioniTema(soggetto, dal, settori, temi, ambito),
     processor: PROCESSORE,
     task_spec: { output_schema: { type: "json", json_schema: schemaOutputParallel() } },
     source_policy: { after_date: dal },
@@ -80,6 +85,7 @@ export async function avviaRicercaPerTema(
 export type TemaDaCercare = { id: number; nome: string };
 
 export interface ArchivioRicerchePerTema extends ArchivioRicerche {
+  // Solo i Temi monitorati.
   temiDaCercare(): Promise<TemaDaCercare[]>;
   // Registra le Ricerche per Tema in corso, tutte con lo stesso avviata_il;
   // null = la Ricerca generale. Restituisce l'id di ciascuna.

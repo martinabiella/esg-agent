@@ -107,6 +107,10 @@ export class ArchivioFinto implements ArchivioEsecuzioni, ArchivioRicerchePerTem
   async settoriCatalogo() {
     return this.settori;
   }
+  ambitoMonitorato: string[] = [];
+  async ambito() {
+    return this.ambitoMonitorato;
+  }
   async nomiTemi() {
     return this.temi;
   }
