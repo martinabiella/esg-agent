@@ -62,8 +62,8 @@ export const tema = pgTable(
   {
     id: serial("id").primaryKey(),
     nome: text("nome").notNull(),
-    // Scelto da una persona: i Temi monitorati delimitano l'ambito delle Ricerche.
-    monitorato: boolean("monitorato").notNull().default(false),
+    // Un Tema monitorato delimita l'ambito delle Ricerche; chi non vuole più seguirlo lo toglie.
+    monitorato: boolean("monitorato").notNull().default(true),
   },
   // Nome unico senza distinguere maiuscole e minuscole.
   (t) => [uniqueIndex("tema_nome_lower_idx").on(sql`lower(${t.nome})`)],
