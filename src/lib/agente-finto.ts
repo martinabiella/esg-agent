@@ -161,10 +161,10 @@ export class ArchivioFinto implements ArchivioEsecuzioni, ArchivioRicerchePerTem
       this.statoConfermatoIl.set(c.attoId, ORA);
       cambiDiStato++;
     }
-    for (const id of conferme) {
-      const stato = this.stati.find((s) => s.attoId === id);
-      const atto = this.atti.find((a) => a.id === id);
-      if (stato && atto && !atto.nonRilevante && stato.stato !== "abrogato") this.statoConfermatoIl.set(id, ORA);
+    for (const attoId of conferme) {
+      const stato = this.stati.find((s) => s.attoId === attoId);
+      const atto = this.atti.find((a) => a.id === attoId);
+      if (stato && atto && !atto.nonRilevante && stato.stato !== "abrogato") this.statoConfermatoIl.set(attoId, ORA);
     }
     Object.assign(r, { esito: "completata", notizieCreate: nuove.length, attiCreati: nuoviAtti.length });
     return { notizieCreate: nuove.length, attiCreati: nuoviAtti.length, cambiDiStato };

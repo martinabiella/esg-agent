@@ -70,9 +70,12 @@ export async function ultimaEsecuzione(): Promise<UltimaEsecuzione | null> {
     .from(esecuzioneRicerca)
     .leftJoin(fonte, eq(fonte.id, esecuzioneRicerca.fonteId))
     .where(
-      eq(
-        esecuzioneRicerca.avviataIl,
-        db.select({ il: max(esecuzioneRicerca.avviataIl) }).from(esecuzioneRicerca),
+      and(
+        eq(esecuzioneRicerca.tipo, "per_fonte"),
+        eq(
+          esecuzioneRicerca.avviataIl,
+          db.select({ il: max(esecuzioneRicerca.avviataIl) }).from(esecuzioneRicerca).where(eq(esecuzioneRicerca.tipo, "per_fonte")),
+        ),
       ),
     )
     .orderBy(asc(chiaveNomeFonte(fonte.nome)), asc(esecuzioneRicerca.id));
@@ -161,6 +164,7 @@ async function completaRicerca(
       SET stato_confermato_il = now()
       FROM (SELECT DISTINCT (j.value)::int AS atto_id FROM jsonb_array_elements_text(${JSON.stringify(conferme)}::jsonb) AS j) c
       WHERE a.id = c.atto_id AND NOT a.non_rilevante AND a.stato <> 'abrogato'
+        AND a.id NOT IN (SELECT atto_id FROM cambi_validi)
         AND EXISTS (SELECT 1 FROM ricerca_bloccata)
       RETURNING a.id
     ), dati_atti AS (
