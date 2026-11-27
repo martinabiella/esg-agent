@@ -16,7 +16,9 @@ export type CambioApplicato = { attoId: number; stato: CambioDiStato["stato"]; d
 // Un cambio che non si applica: il motivo va nel log del server, non alla UI.
 export type CambioIgnorato = { posizione: number; identificativo: string; motivo: string };
 
-export type DecisioneCambiDiStato = { daApplicare: CambioApplicato[]; ignorati: CambioIgnorato[] };
+// confermati: Atti il cui Stato una Fonte ufficiale riporta uguale all'attuale.
+// Non cambiano, ma la loro data di conferma si imposta.
+export type DecisioneCambiDiStato = { daApplicare: CambioApplicato[]; ignorati: CambioIgnorato[]; confermati: number[] };
 
 // Si applica solo il cambio di una Fonte ufficiale, su un Atto riconosciuto con
 // certezza dall'identificativo, non Non rilevante né abrogato, con uno Stato
@@ -31,6 +33,7 @@ export function decidiCambiDiStato(
 ): DecisioneCambiDiStato {
   const daApplicare: CambioApplicato[] = [];
   const ignorati: CambioIgnorato[] = [];
+  const confermati = new Set<number>();
   const correnti = new Map(stati.map((s) => [s.attoId, { stato: s.stato, data: s.ultimaDataStato }]));
 
   const inOrdine = cambi
@@ -63,6 +66,7 @@ export function decidiCambiDiStato(
       continue;
     }
     if (attuale.stato === c.stato) {
+      confermati.add(trovato.attoId);
       ignora("lo Stato è già quello");
       continue;
     }
@@ -73,5 +77,5 @@ export function decidiCambiDiStato(
     correnti.set(trovato.attoId, { stato: c.stato, data: c.data });
     daApplicare.push({ attoId: trovato.attoId, stato: c.stato, data: c.data });
   }
-  return { daApplicare, ignorati };
+  return { daApplicare, ignorati, confermati: [...confermati] };
 }

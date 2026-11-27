@@ -1,0 +1,220 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { ORA, dipendenzePerTema } from "./agente-finto";
+import { ErroreParallel } from "./parallel";
+import { elaboraWebhook } from "./ricerca-fonte";
+import { avviaRicerchePerTema } from "./ricerca-tema";
+import { statoVerificato } from "./stato-verificato";
+
+function conTemi(nomi: string[]) {
+  const ambiente = dipendenzePerTema();
+  ambiente.archivio.temiConId = nomi.map((nome, i) => ({ id: i + 1, nome }));
+  ambiente.archivio.temi = nomi;
+  ambiente.archivio.settori = [{ id: 1, nome: "Energia", descrizione: "" }];
+  return ambiente;
+}
+
+function evento(runId: string) {
+  return { type: "task_run.status", timestamp: "2026-11-19T06:05:00Z", data: { run_id: runId, status: "completed" } };
+}
+
+const notizia = (modifiche: Record<string, unknown> = {}) => ({
+  titolo: "Nuovo regolamento sugli imballaggi",
+  url: "https://rivista-esempio.it/imballaggi",
+  data: "2026-11-18",
+  pubblicata_da: "Rivista Esempio",
+  riassunto: "Il Parlamento approva il regolamento.",
+  segnala_novita: false,
+  atti_citati: [{ identificativo_ufficiale: "32025R0040", titolo: "Regolamento imballaggi", giurisdizione: "ue" }],
+  ...modifiche,
+});
+
+const candidato = () => ({
+  identificativo_ufficiale: "32025R0040",
+  titolo: "Regolamento imballaggi",
+  giurisdizione: "ue",
+  tipo: "regolamento",
+  stato: "in_vigore",
+  url_testo: "https://eur-lex.europa.eu/eli/reg/2025/40/oj",
+  summary: "Regola gli imballaggi.",
+  criteri_testo: "Produttori di imballaggi.",
+  soglie: [],
+  tutti_i_settori: false,
+  settori: ["Energia"],
+  temi: ["Economia circolare"],
+  da_notizia: "https://rivista-esempio.it/imballaggi",
+  discrepanze: [],
+});
+
+test("avvio: per N Temi partono N+1 Ricerche, una per Tema e una generale", async () => {
+  const { archivio, client, deps } = conTemi(["Economia circolare", "Clima", "Rendicontazione"]);
+
+  const esito = await avviaRicerchePerTema(deps);
+
+  assert.deepEqual(esito, { avviate: 4, fallite: 0 });
+  assert.equal(client.richieste.length, 4);
+  assert.deepEqual(
+    archivio.ricerche.map((r) => [r.fonteId, archivio.temiRicerca.get(r.id), r.esito, r.parallelRunId !== null]),
+    [1, 2, 3, null].map((t) => [null, t, "in_corso", true]),
+  );
+  assert.ok(client.richieste[0].input.includes("«Economia circolare»"));
+  assert.ok(client.richieste[3].input.includes("in discussione o appena pubblicata"));
+});
+
+test("avvio: un Tema nuovo entra nella scoperta senza altro", async () => {
+  const { archivio, client, deps } = conTemi(["Clima"]);
+  archivio.temiConId.push({ id: 2, nome: "Biodiversità" });
+
+  await avviaRicerchePerTema(deps);
+
+  assert.equal(client.richieste.length, 3);
+  assert.ok(client.richieste[1].input.includes("«Biodiversità»"));
+});
+
+test("avvio: nessuna restrizione di dominio, finestra dall'ultima Ricerca riuscita dello stesso Tema", async () => {
+  const { archivio, client, deps } = conTemi(["Clima", "Acqua"]);
+  archivio.ultimaRiuscitaTema.set(1, new Date("2026-11-12T06:00:00Z"));
+
+  await avviaRicerchePerTema(deps);
+
+  assert.deepEqual(client.richieste[0].source_policy, { after_date: "2026-11-12" });
+  assert.deepEqual(client.richieste[1].source_policy, { after_date: "2026-10-20" });
+  assert.deepEqual(client.richieste[2].source_policy, { after_date: "2026-10-20" });
+  assert.deepEqual(client.richieste[0].metadata, { tema_id: 1, tema_nome: "Clima", versione_schema: 3 });
+  assert.deepEqual(client.richieste[2].metadata, { tema_nome: "generale", versione_schema: 3 });
+});
+
+test("avvio: se una Ricerca non parte le altre proseguono", async () => {
+  const { archivio, client, deps } = conTemi(["Clima", "Acqua"]);
+  client.falliscePer.set("Clima", new ErroreParallel(429, "rate"));
+
+  const esito = await avviaRicerchePerTema(deps);
+
+  assert.deepEqual(esito, { avviate: 2, fallite: 1 });
+  assert.equal(archivio.ricerche[0].esito, "fallita");
+  assert.equal(archivio.ricerche[1].esito, "in_corso");
+});
+
+async function trovato(contenuto: unknown) {
+  const ambiente = conTemi(["Economia circolare"]);
+  await avviaRicerchePerTema(ambiente.deps);
+  // La Ricerca per il Tema 1 è la prima: run trun_1.
+  ambiente.client.risultati.set("trun_1", { metadata: ambiente.client.richieste[0].metadata, contenuto });
+  return ambiente;
+}
+
+test("webhook: Notizia da un sito non censito salva il nome del sito come testo libero", async () => {
+  const { archivio, deps } = await trovato({ notizie: [notizia()] });
+
+  await elaboraWebhook(evento("trun_1"), deps);
+
+  assert.equal(archivio.notizie[0].pubblicataDa, "Rivista Esempio");
+});
+
+test("webhook: senza nome dell'editore, «Pubblicata da» è il dominio della Notizia", async () => {
+  const { archivio, deps } = await trovato({ notizie: [notizia({ pubblicata_da: null })] });
+
+  await elaboraWebhook(evento("trun_1"), deps);
+
+  assert.equal(archivio.notizie[0].pubblicataDa, "rivista-esempio.it");
+});
+
+test("webhook: un Atto trovato solo da una Ricerca per Tema nasce senza Fonte e con Stato non verificato", async () => {
+  const { archivio, deps } = await trovato({ notizie: [notizia()], atti_candidati: [candidato()] });
+
+  const esito = await elaboraWebhook(evento("trun_1"), deps);
+
+  assert.deepEqual(esito, { esito: "completata", notizieCreate: 1, notizieScartate: 0, attiCreati: 1, cambiDiStato: 0 });
+  const [atto] = archivio.attiCreati;
+  assert.equal(atto.fonteId, null);
+  assert.equal(atto.stato, "in_vigore");
+  assert.equal(statoVerificato(archivio.statoConfermatoIl.get(atto.id) ?? null), false);
+});
+
+test("webhook: nessuna Fonte viene creata", async () => {
+  const { archivio, deps } = await trovato({ notizie: [notizia()], atti_candidati: [candidato()] });
+
+  await elaboraWebhook(evento("trun_1"), deps);
+
+  assert.deepEqual(archivio.fonti, []);
+});
+
+test("webhook: nessun duplicato rispetto ad Atti e Notizie già presenti", async () => {
+  const { archivio, deps } = await trovato({ notizie: [notizia()], atti_candidati: [candidato()] });
+  archivio.atti = [
+    { id: 1, titolo: "Regolamento imballaggi", identificativoUfficiale: "32025R0040", giurisdizione: "ue", nonRilevante: false },
+  ];
+  archivio.stati = [{ attoId: 1, stato: "in_vigore", ultimaDataStato: null }];
+  archivio.notizie = [
+    { id: 1, titolo: "x", pubblicataDa: "y", data: null, url: "https://rivista-esempio.it/imballaggi", riassunto: "", segnalaNovita: false, atti: [] },
+  ];
+
+  const esito = await elaboraWebhook(evento("trun_1"), deps);
+
+  assert.deepEqual(esito, { esito: "completata", notizieCreate: 0, notizieScartate: 0, attiCreati: 0, cambiDiStato: 0 });
+  assert.equal(archivio.notizie.length, 1);
+  assert.equal(archivio.attiCreati.length, 0);
+});
+
+test("webhook: una Ricerca per Tema non cambia mai lo Stato di un Atto esistente, nemmeno se l'output lo chiede", async () => {
+  const { archivio, deps } = await trovato({
+    notizie: [notizia()],
+    cambi_di_stato: [{ identificativo_ufficiale: "32025R0040", stato: "modificato", data: "2026-11-10" }],
+  });
+  archivio.atti = [
+    { id: 1, titolo: "Regolamento imballaggi", identificativoUfficiale: "32025R0040", giurisdizione: "ue", nonRilevante: false },
+  ];
+  archivio.stati = [{ attoId: 1, stato: "in_vigore", ultimaDataStato: "2025-01-01" }];
+
+  const esito = await elaboraWebhook(evento("trun_1"), deps);
+
+  assert.equal(esito.esito === "completata" && esito.cambiDiStato, 0);
+  assert.deepEqual(archivio.stati, [{ attoId: 1, stato: "in_vigore", ultimaDataStato: "2025-01-01" }]);
+  assert.equal(archivio.statoConfermatoIl.has(1), false);
+});
+
+test("webhook: una Ricerca per Tema che ripete lo Stato dell'Atto non lo conferma", async () => {
+  const { archivio, deps } = await trovato({
+    notizie: [notizia()],
+    cambi_di_stato: [{ identificativo_ufficiale: "32025R0040", stato: "in_vigore", data: "2026-11-10" }],
+  });
+  archivio.atti = [
+    { id: 1, titolo: "Regolamento imballaggi", identificativoUfficiale: "32025R0040", giurisdizione: "ue", nonRilevante: false },
+  ];
+  archivio.stati = [{ attoId: 1, stato: "in_vigore", ultimaDataStato: null }];
+
+  await elaboraWebhook(evento("trun_1"), deps);
+
+  assert.equal(archivio.statoConfermatoIl.has(1), false);
+});
+
+test("webhook: una Ricerca per Fonte ufficiale che conferma lo Stato imposta la data di conferma", async () => {
+  const { archivio, client, deps } = await trovato({ notizie: [notizia()], atti_candidati: [candidato()] });
+  await elaboraWebhook(evento("trun_1"), deps);
+  const [atto] = archivio.attiCreati;
+  archivio.stati = [{ attoId: atto.id, stato: "in_vigore", ultimaDataStato: null }];
+
+  // Una Ricerca per Fonte ufficiale, avviata a mano nel log finto.
+  archivio.ricerche.push({
+    id: 99, fonteId: 1, avviataIl: ORA, parallelRunId: "trun_fonte", esito: "in_corso", errore: null, notizieCreate: 0, attiCreati: 0,
+  });
+  client.risultati.set("trun_fonte", {
+    metadata: { fonte_id: 1, fonte_nome: "EUR-Lex", fonte_tipo: "ufficiale", versione_schema: 3 },
+    contenuto: {
+      notizie: [notizia({ url: "https://eur-lex.europa.eu/b", atti_citati: [] })],
+      cambi_di_stato: [{ identificativo_ufficiale: "32025R0040", stato: "in_vigore", data: "2026-11-15" }],
+    },
+  });
+
+  const esito = await elaboraWebhook(evento("trun_fonte"), deps);
+
+  assert.equal(esito.esito === "completata" && esito.cambiDiStato, 0);
+  assert.deepEqual(archivio.statoConfermatoIl.get(atto.id), ORA);
+  assert.equal(statoVerificato(archivio.statoConfermatoIl.get(atto.id) ?? null), true);
+  assert.deepEqual(archivio.storico, []);
+});
+
+test("statoVerificato: vero solo con la data di conferma", () => {
+  assert.equal(statoVerificato(null), false);
+  assert.equal(statoVerificato(ORA), true);
+});

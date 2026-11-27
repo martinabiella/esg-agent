@@ -55,7 +55,7 @@ export type RichiestaTaskRun = {
   input: string;
   processor: string;
   task_spec: { output_schema: { type: "json"; json_schema: Record<string, unknown> } };
-  source_policy: { include_domains: string[]; after_date: string };
+  source_policy: { include_domains?: string[]; after_date: string };
   metadata: Record<string, string | number>;
   webhook: { url: string; event_types: ["task_run.status"] };
 };
