@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Plus } from "lucide-react";
+import { IntestazioneElenco } from "@/app/elenco/intestazione-elenco";
 import {
   Drawer,
   DrawerClose,
@@ -127,9 +129,24 @@ function DettaglioFonte({ fonte }: { fonte: FonteDettaglio }) {
 export function TabellaFonti({
   fonti,
   fonteAperta,
+  sottotitolo,
+  ricerca,
+  tab,
+  laterale,
+  hrefElenco,
+  filtrata,
 }: {
   fonti: FonteElenco[];
   fonteAperta: FonteDettaglio | null;
+  sottotitolo: string;
+  ricerca: { valore: string | null; segnaposto: string; nascosti: Record<string, string> };
+  // I tab per tipo, già disegnati dal server.
+  tab: React.ReactNode;
+  // Il riquadro dell'agente, già disegnato dal server.
+  laterale: React.ReactNode;
+  // L'elenco con i filtri attuali, senza ?fonte: si torna qui chiudendo il drawer.
+  hrefElenco: string;
+  filtrata: boolean;
 }) {
   const router = useRouter();
   const [modalita, setModalita] = useState<Modalita>("dettaglio");
@@ -144,6 +161,7 @@ export function TabellaFonti({
       ? "nuovo"
       : null;
   const precedenteId = useRef<number | null>(fonteAperta?.id ?? null);
+  const conFonte = (id: number) => `${hrefElenco}${hrefElenco.includes("?") ? "&" : "?"}fonte=${id}`;
 
   useEffect(() => {
     const frame = window.requestAnimationFrame(() => {
@@ -160,101 +178,115 @@ export function TabellaFonti({
   function apri(id: number) {
     setEsito(null);
     setModalita("dettaglio");
-    router.push(`/fonti?fonte=${id}`, { scroll: false });
+    router.push(conFonte(id), { scroll: false });
   }
 
   function chiudi() {
     setModalita("dettaglio");
-    router.replace("/fonti", { scroll: false });
+    router.replace(hrefElenco, { scroll: false });
   }
 
   const dopoSalvataggio = useCallback(
     (id: number, e: EsitoOperazione) => {
       setEsito(e);
       setModalita("dettaglio");
-      if (e === "creata") router.push(`/fonti?fonte=${id}`, { scroll: false });
+      if (e === "creata") router.push(conFonte(id), { scroll: false });
     },
-    [router],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [router, hrefElenco],
   );
 
   const dopoEliminazione = useCallback(() => {
     setEsito("eliminata");
     setModalita("dettaglio");
-    router.replace("/fonti", { scroll: false });
-  }, [router]);
+    router.replace(hrefElenco, { scroll: false });
+  }, [router, hrefElenco]);
 
   return (
     <>
-      <div className="mt-4 flex items-center justify-between gap-4">
-        <div className="flex-1">
+      <IntestazioneElenco
+        titolo="Fonti"
+        sottotitolo={sottotitolo}
+        ricerca={ricerca}
+        azione={
+          <Button
+            className="h-10 rounded-full px-5"
+            onClick={() => {
+              setEsito(null);
+              setModalita("nuovo");
+              if (fonteAperta) router.replace(hrefElenco, { scroll: false });
+            }}
+          >
+            <Plus aria-hidden className="size-4" />
+            Nuova Fonte
+          </Button>
+        }
+      >
+        {tab}
+      </IntestazioneElenco>
+      <div className="mx-auto grid max-w-7xl gap-8 py-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
+        <div className="min-w-0">
+          <p className="mb-4 text-sm text-muted-foreground">
+            I siti che l&apos;agente controlla a ogni Ricerca. Solo le Fonti ufficiali possono cambiare lo Stato degli Atti.
+          </p>
           {esito === "eliminata" && vista === null && (
-            <Alert role="status" className="border-green-600 text-green-700">
+            <Alert role="status" className="mb-4 border-green-600 text-green-700">
               <AlertDescription>{MESSAGGI.eliminata}</AlertDescription>
             </Alert>
           )}
+          <div className="overflow-hidden rounded-2xl border">
+            <Table>
+              <TableHeader className="bg-muted/50">
+                <TableRow>
+                  <TableHead className="h-11 font-bold">Fonte</TableHead>
+                  <TableHead className="h-11 font-bold">Tipo</TableHead>
+                  <TableHead className="h-11 font-bold">Ultimo controllo</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {fonti.length === 0 && (
+                  <TableRow>
+                    <TableCell colSpan={3} className="py-10 text-center text-muted-foreground">
+                      {filtrata ? "Nessuna Fonte corrisponde ai filtri scelti." : "Nessuna Fonte presente."}
+                    </TableCell>
+                  </TableRow>
+                )}
+                {fonti.map((fonte) => (
+                  <TableRow
+                    key={fonte.id}
+                    data-fonte-row={fonte.id}
+                    tabIndex={0}
+                    role="button"
+                    aria-controls="fonte-drawer"
+                    aria-expanded={fonteAperta?.id === fonte.id}
+                    className="cursor-pointer align-top hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                    onClick={() => apri(fonte.id)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter" || event.key === " ") {
+                        event.preventDefault();
+                        apri(fonte.id);
+                      }
+                    }}
+                  >
+                    <TableCell className="py-4">
+                      <span className="font-serif-titolo text-lg font-bold text-primary">{fonte.nome}</span>
+                      <span className="block max-w-md truncate text-xs text-muted-foreground">{fonte.url}</span>
+                    </TableCell>
+                    <TableCell className="py-4">
+                      <Badge variant={fonte.tipo === "ufficiale" ? "default" : "outline"}>
+                        {etichettaTipoFonte[fonte.tipo]}
+                      </Badge>
+                    </TableCell>
+                    <TableCell className="py-4">
+                      <UltimoControllo controllo={fonte.controllo} />
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
         </div>
-        <Button
-          onClick={() => {
-            setEsito(null);
-            setModalita("nuovo");
-            if (fonteAperta) router.replace("/fonti", { scroll: false });
-          }}
-        >
-          Nuova Fonte
-        </Button>
-      </div>
-      <div className="mt-4 rounded-lg border">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Nome</TableHead>
-              <TableHead>Tipo</TableHead>
-              <TableHead>Ultimo controllo</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {fonti.length === 0 && (
-              <TableRow>
-                <TableCell colSpan={3} className="text-muted-foreground">
-                  Nessuna Fonte presente.
-                </TableCell>
-              </TableRow>
-            )}
-            {fonti.map((fonte) => (
-              <TableRow
-                key={fonte.id}
-                data-fonte-row={fonte.id}
-                tabIndex={0}
-                role="button"
-                aria-controls="fonte-drawer"
-                aria-expanded={fonteAperta?.id === fonte.id}
-                className="cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
-                onClick={() => apri(fonte.id)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter" || event.key === " ") {
-                    event.preventDefault();
-                    apri(fonte.id);
-                  }
-                }}
-              >
-                <TableCell>
-                  <span className="font-medium">{fonte.nome}</span>
-                  <span className="block max-w-md truncate text-xs text-muted-foreground">
-                    {fonte.url}
-                  </span>
-                </TableCell>
-                <TableCell>
-                  <Badge variant={fonte.tipo === "ufficiale" ? "default" : "outline"}>
-                    {etichettaTipoFonte[fonte.tipo]}
-                  </Badge>
-                </TableCell>
-                <TableCell>
-                  <UltimoControllo controllo={fonte.controllo} />
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
+        <aside>{laterale}</aside>
       </div>
 
       <Drawer

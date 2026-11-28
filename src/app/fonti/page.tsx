@@ -1,26 +1,23 @@
 import { Suspense } from "react";
 import { Caricamento } from "@/app/caricamento";
+import { TabFiltro } from "@/app/elenco/tab-filtro";
+import { riepilogoAgente } from "@/app/panoramica/riepilogo-agente";
+import { RiquadroAgente } from "@/app/panoramica/riquadro-agente";
 import { elencoFonti, trovaFonte } from "@/db/fonti";
 import { ultimaEsecuzione } from "@/db/ricerche";
-import { esitoEsecuzione } from "@/lib/esecuzione";
-import { fonteIdDaParams } from "@/lib/fonte";
-import { AvviaRicerca } from "./avvia-ricerca";
+import { indirizzoElenco } from "@/lib/elenco";
+import { filtraFonti, tipoFonteDaParams } from "@/lib/filtri-fonti";
+import { fonteIdDaParams, TIPI_FONTE } from "@/lib/fonte";
+import { pulisciRicerca } from "@/lib/ricerca";
 import { TabellaFonti } from "./tabella-fonti";
 
 export const metadata = { title: "Fonti · Monitoraggio ESG" };
 
 export default function FontiPage(props: PageProps<"/fonti">) {
   return (
-    <div>
-      <h1 className="text-2xl font-semibold">Fonti</h1>
-      <p className="mt-1 text-sm text-muted-foreground">
-        I siti che l&apos;agente controlla a ogni Ricerca. Solo le Fonti ufficiali possono
-        cambiare lo Stato degli Atti.
-      </p>
-      <Suspense fallback={<Caricamento />}>
-        <Contenuto searchParams={props.searchParams} />
-      </Suspense>
-    </div>
+    <Suspense fallback={<Caricamento />}>
+      <Contenuto searchParams={props.searchParams} />
+    </Suspense>
   );
 }
 
@@ -29,17 +26,46 @@ async function Contenuto({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const id = fonteIdDaParams(await searchParams);
-  const [fonti, fonteAperta, ultima] = await Promise.all([
+  const params = await searchParams;
+  const id = fonteIdDaParams(params);
+  const q = pulisciRicerca(params.q);
+  const tipo = tipoFonteDaParams(params.tipo);
+  const [tutte, fonteAperta, ultima] = await Promise.all([
     elencoFonti(),
     id === null ? Promise.resolve(null) : trovaFonte(id),
     ultimaEsecuzione(),
   ]);
+  const fonti = filtraFonti(tutte, { q, tipo });
+  // I conteggi dei tab tengono conto della ricerca, ma non del tab scelto.
+  const conRicerca = filtraFonti(tutte, { q, tipo: null });
+
+  const href = (cambia: Record<string, string | number | null | undefined> = {}) =>
+    indirizzoElenco("/fonti", { tipo, q, ...cambia });
 
   return (
-    <>
-      <AvviaRicerca ultima={ultima && esitoEsecuzione(ultima, new Date())} />
-      <TabellaFonti fonti={fonti} fonteAperta={fonteAperta} />
-    </>
+    <TabellaFonti
+      fonti={fonti}
+      fonteAperta={fonteAperta}
+      sottotitolo={`${fonti.length} ${fonti.length === 1 ? "Fonte" : "Fonti"}${q ? " con la ricerca scelta" : ""}`}
+      ricerca={{ valore: q, segnaposto: "Cerca una Fonte", nascosti: tipo ? { tipo } : {} }}
+      filtrata={q !== null || tipo !== null}
+      hrefElenco={href()}
+      tab={
+        <TabFiltro
+          etichetta="Filtra per tipo"
+          voci={[
+            { chiave: "tutte", etichetta: "Tutte", href: href({ tipo: null }), conteggio: conRicerca.length, attiva: tipo === null },
+            ...TIPI_FONTE.map((t) => ({
+              chiave: t,
+              etichetta: t === "ufficiale" ? "Ufficiali" : "Editoriali",
+              href: href({ tipo: t }),
+              conteggio: conRicerca.filter((f) => f.tipo === t).length,
+              attiva: tipo === t,
+            })),
+          ]}
+        />
+      }
+      laterale={<RiquadroAgente riepilogo={riepilogoAgente(ultima, new Date())} />}
+    />
   );
 }
