@@ -54,6 +54,29 @@ export type ValoriModuloAtto = {
 
 export type ErroriAtto = Partial<Record<keyof ValoriModuloAtto | "relazioni", string>>;
 
+export function valoriAttoNuovo(oggi: string = new Date().toISOString().slice(0, 10)): ValoriModuloAtto {
+  return {
+    titolo: "",
+    identificativoUfficiale: "",
+    giurisdizione: "",
+    tipo: "",
+    stato: "",
+    dataStato: oggi,
+    summary: "",
+    urlTesto: "",
+    recepimentoEntro: "",
+    tuttiISettori: false,
+    settori: [],
+    temi: [],
+    nuovoTema: "",
+    criteriTesto: "",
+    soglie: [],
+    minimoSoglie: "",
+    relazioni: [],
+    nonRilevante: false,
+  };
+}
+
 export type CampiAtto = {
   titolo: string;
   identificativoUfficiale: string | null;
