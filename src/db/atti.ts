@@ -17,7 +17,7 @@ import {
   tema,
 } from "./schema";
 
-function collegatoA(
+export function collegatoA(
   ponte: typeof attoSettore | typeof attoTema,
   colonna: PgColumn,
   id: number,
