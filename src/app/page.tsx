@@ -1,15 +1,13 @@
 import { Suspense } from "react";
-import { AvvisoDiConferma } from "./avviso-di-conferma";
 import { Caricamento } from "./caricamento";
+import { Panoramica } from "./panoramica/panoramica";
 
-export default function Home() {
+export const metadata = { title: "Panoramica · Monitoraggio ESG" };
+
+export default function Home(props: PageProps<"/">) {
   return (
-    <div>
-      <h1 className="text-2xl font-semibold">Monitoraggio normativa ESG</h1>
-      <p className="mt-2 text-sm opacity-70">Scegli una sezione dal menu.</p>
-      <Suspense fallback={<Caricamento />}>
-        <AvvisoDiConferma />
-      </Suspense>
-    </div>
+    <Suspense fallback={<Caricamento />}>
+      <Panoramica searchParams={props.searchParams} />
+    </Suspense>
   );
 }

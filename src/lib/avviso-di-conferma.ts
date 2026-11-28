@@ -99,3 +99,67 @@ const GIORNI_NOTIZIE_NELL_AVVISO = 30;
 export function limiteNotizieAvviso(adesso: Date): Date {
   return new Date(adesso.getTime() - GIORNI_NOTIZIE_NELL_AVVISO * 24 * 60 * 60 * 1000);
 }
+
+// ---- Motivi di controllo di un singolo Atto (scheda dell'Atto) ----
+// Stesse regole dell'Avviso di conferma, applicate a un Atto solo: così il banner della
+// scheda e la card della home non si contraddicono.
+
+export type MotiviDiControllo = {
+  contenutiGenerati: boolean;
+  cambiDiStato: { id: number; data: string }[];
+  notizie: { id: number }[];
+};
+
+export function motiviDiControllo(
+  atto: {
+    nonRilevante: boolean;
+    provenienzaContenuti: string;
+    criteriConfermati: boolean;
+    storico: { id: number; data: string; provenienza: string; vistoIl: Date | null }[];
+    notizie: { id: number; segnalaNovita: boolean; controllataIl: Date | null; creataIl: Date }[];
+  },
+  adesso: Date,
+): MotiviDiControllo | null {
+  if (atto.nonRilevante) return null;
+  const recenti = limiteNotizieAvviso(adesso);
+  const motivi: MotiviDiControllo = {
+    contenutiGenerati: atto.provenienzaContenuti === "agente" && !atto.criteriConfermati,
+    cambiDiStato: atto.storico
+      .filter((s) => s.provenienza === "agente" && s.vistoIl === null)
+      .map((s) => ({ id: s.id, data: s.data })),
+    notizie: atto.notizie
+      .filter((n) => n.segnalaNovita && n.controllataIl === null && n.creataIl >= recenti)
+      .map((n) => ({ id: n.id })),
+  };
+  return motivi.contenutiGenerati || motivi.cambiDiStato.length > 0 || motivi.notizie.length > 0 ? motivi : null;
+}
+
+const dataIt = (iso: string) => iso.split("-").reverse().join("/");
+
+// La frase del banner: cosa c'è da controllare, in parole.
+export function descriviMotivi(m: MotiviDiControllo): string {
+  const frasi: string[] = [];
+  if (m.contenutiGenerati) {
+    frasi.push("Riepilogo, Criteri di applicabilità, Settori e Temi vengono dall'agente.");
+  }
+  const altri: string[] = [];
+  if (m.cambiDiStato.length > 0) {
+    const ultimo = [...m.cambiDiStato].sort((a, b) => b.data.localeCompare(a.data))[0];
+    altri.push(
+      m.cambiDiStato.length === 1
+        ? `un cambio di Stato rilevato il ${dataIt(ultimo.data)}`
+        : `${m.cambiDiStato.length} cambi di Stato rilevati (l'ultimo il ${dataIt(ultimo.data)})`,
+    );
+  }
+  if (m.notizie.length > 0) {
+    altri.push(m.notizie.length === 1 ? "una notizia nuova collegata" : `${m.notizie.length} notizie nuove collegate`);
+  }
+  if (altri.length > 0) {
+    // Il verbo concorda con il primo elemento dell'elenco: «C'è un cambio di Stato e 2 notizie».
+    const singolo = (m.cambiDiStato.length > 0 ? m.cambiDiStato.length : m.notizie.length) === 1;
+    const verbo = singolo ? "C'è" : "Ci sono";
+    frasi.push(`${verbo}${m.contenutiGenerati ? " anche" : ""} ${altri.join(" e ")}.`);
+  }
+  if (m.contenutiGenerati) frasi.push("Finché non confermi, l'esito sui Clienti è provvisorio.");
+  return frasi.join(" ");
+}

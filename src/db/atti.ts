@@ -8,6 +8,7 @@ import {
   attoNormativo,
   attoSettore,
   attoTema,
+  fonte,
   notizia,
   notiziaAtto,
   relazioneAtti,
@@ -146,7 +147,7 @@ export async function trovaAtto(id: number) {
   const [atto] = await db.select().from(attoNormativo).where(eq(attoNormativo.id, id));
   if (!atto) return null;
 
-  const [settori, temi, notizie, storico, relazioni] = await Promise.all([
+  const [settori, temi, notizie, storico, relazioni, fonteScoperta] = await Promise.all([
     db
       .select({ id: settore.id, nome: settore.nome })
       .from(attoSettore)
@@ -166,13 +167,23 @@ export async function trovaAtto(id: number) {
         fonte: notizia.fonte,
         data: notizia.data,
         url: notizia.url,
+        segnalaNovita: notizia.segnalaNovita,
+        creataIl: notizia.creatoIl,
+        // Quando una persona ha controllato l'Atto a proposito di questa Notizia: null = da controllare.
+        controllataIl: notiziaAtto.controllataIl,
       })
       .from(notiziaAtto)
       .innerJoin(notizia, eq(notizia.id, notiziaAtto.notiziaId))
       .where(eq(notiziaAtto.attoId, id))
       .orderBy(desc(notizia.data), asc(notizia.titolo)),
     db
-      .select({ id: statoStorico.id, stato: statoStorico.stato, data: statoStorico.data })
+      .select({
+        id: statoStorico.id,
+        stato: statoStorico.stato,
+        data: statoStorico.data,
+        provenienza: statoStorico.provenienza,
+        vistoIl: statoStorico.vistoIl,
+      })
       .from(statoStorico)
       .where(eq(statoStorico.attoId, id))
       .orderBy(asc(statoStorico.data), asc(statoStorico.id)),
@@ -187,8 +198,11 @@ export async function trovaAtto(id: number) {
       .innerJoin(attoNormativo, eq(attoNormativo.id, relazioneAtti.aAttoId))
       .where(eq(relazioneAtti.daAttoId, id))
       .orderBy(asc(attoNormativo.titolo)),
+    atto.fonteId === null
+      ? Promise.resolve([])
+      : db.select({ nome: fonte.nome }).from(fonte).where(eq(fonte.id, atto.fonteId)),
   ]);
-  return { ...atto, settori, temi, notizie, storico, relazioni };
+  return { ...atto, settori, temi, notizie, storico, relazioni, fonteScopertaNome: fonteScoperta[0]?.nome ?? null };
 }
 
 // ---- Scritture ----

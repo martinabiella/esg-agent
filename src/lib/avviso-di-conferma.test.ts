@@ -110,3 +110,54 @@ test("una Notizia entra nell'Avviso solo se trovata negli ultimi 30 giorni", () 
   const limite = limiteNotizieAvviso(adesso);
   assert.equal(limite.toISOString(), "2026-10-25T12:00:00.000Z");
 });
+
+import { descriviMotivi, motiviDiControllo } from "./avviso-di-conferma";
+
+const adesso = new Date("2026-11-28T10:00:00Z");
+const base = { nonRilevante: false, provenienzaContenuti: "persona", criteriConfermati: true, storico: [], notizie: [] };
+
+test("motiviDiControllo: un Atto della persona senza novità non ha nulla da controllare", () => {
+  assert.equal(motiviDiControllo(base, adesso), null);
+});
+
+test("motiviDiControllo: contenuti dell'agente non confermati, cambi non visti e Notizie recenti", () => {
+  const m = motiviDiControllo(
+    {
+      ...base,
+      provenienzaContenuti: "agente",
+      criteriConfermati: false,
+      storico: [
+        { id: 1, data: "2026-11-19", provenienza: "agente", vistoIl: null },
+        { id: 2, data: "2026-10-01", provenienza: "agente", vistoIl: new Date() },
+        { id: 3, data: "2026-09-01", provenienza: "persona", vistoIl: null },
+      ],
+      notizie: [
+        { id: 10, segnalaNovita: true, controllataIl: null, creataIl: new Date("2026-11-20T00:00:00Z") },
+        { id: 11, segnalaNovita: true, controllataIl: new Date(), creataIl: new Date("2026-11-20T00:00:00Z") },
+        { id: 12, segnalaNovita: false, controllataIl: null, creataIl: new Date("2026-11-20T00:00:00Z") },
+        { id: 13, segnalaNovita: true, controllataIl: null, creataIl: new Date("2026-09-01T00:00:00Z") },
+      ],
+    },
+    adesso,
+  );
+  assert.deepEqual(m, { contenutiGenerati: true, cambiDiStato: [{ id: 1, data: "2026-11-19" }], notizie: [{ id: 10 }] });
+});
+
+test("motiviDiControllo: un Atto Non rilevante non si controlla", () => {
+  assert.equal(motiviDiControllo({ ...base, nonRilevante: true, provenienzaContenuti: "agente", criteriConfermati: false }, adesso), null);
+});
+
+test("descriviMotivi: frasi complete", () => {
+  assert.equal(
+    descriviMotivi({ contenutiGenerati: true, cambiDiStato: [{ id: 1, data: "2026-11-19" }], notizie: [{ id: 1 }] }),
+    "Riepilogo, Criteri di applicabilità, Settori e Temi vengono dall'agente. C'è anche un cambio di Stato rilevato il 19/11/2026 e una notizia nuova collegata. Finché non confermi, l'esito sui Clienti è provvisorio.",
+  );
+  assert.equal(
+    descriviMotivi({ contenutiGenerati: false, cambiDiStato: [], notizie: [{ id: 1 }, { id: 2 }] }),
+    "Ci sono 2 notizie nuove collegate.",
+  );
+  assert.equal(
+    descriviMotivi({ contenutiGenerati: false, cambiDiStato: [{ id: 1, data: "2026-11-19" }], notizie: [] }),
+    "C'è un cambio di Stato rilevato il 19/11/2026.",
+  );
+});

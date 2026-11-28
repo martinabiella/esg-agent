@@ -43,3 +43,40 @@ export function righeSoglie(valore: unknown): string[] {
   if (valore !== null && typeof valore === "object") return righeOggetto(valore);
   return [];
 }
+
+export type RiepilogoSoglie = {
+  // Una per Soglia: «Dipendenti» / «minimo 50» (la parte prima dei due punti è l'etichetta).
+  chip: { etichetta: string; valore: string }[];
+  // «tutte» o «almeno 2 su 3»: quante Soglie vanno rispettate; null se non si sa.
+  regola: string | null;
+};
+
+// Le Soglie come chip leggibili. Una forma sconosciuta non perde informazione: ogni riga
+// diventa un chip senza etichetta.
+export function riepilogoSoglie(valore: unknown): RiepilogoSoglie {
+  const righe = righeSoglie(valore);
+  const v = valore !== null && typeof valore === "object" && !Array.isArray(valore) ? (valore as { soglie?: unknown; minimoSoglie?: unknown }) : null;
+  const strutturata = v !== null && Array.isArray(v.soglie);
+  const soglie = strutturata ? righe.filter((r) => !r.startsWith("Da rispettare: ")) : righe;
+  const chip = soglie.map((riga) => {
+    const i = riga.indexOf(": ");
+    const etichetta = i === -1 ? "" : riga.slice(0, i);
+    const grezzo = i === -1 ? riga : riga.slice(i + 2);
+    const euro = /fatturato/i.test(etichetta);
+    return {
+      etichetta: etichetta ? etichetta[0].toUpperCase() + etichetta.slice(1) : "",
+      valore: euro ? `${numeriLeggibili(grezzo)} €` : numeriLeggibili(grezzo),
+    };
+  });
+  let regola: string | null = null;
+  if (strutturata && chip.length > 0) {
+    const minimo = typeof v!.minimoSoglie === "number" ? v!.minimoSoglie : chip.length;
+    regola = minimo >= chip.length ? "tutte" : `almeno ${minimo} su ${chip.length}`;
+  }
+  return { chip, regola };
+}
+
+// «50000000» diventa «50.000.000»: solo i numeri interi lunghi, il resto del testo non cambia.
+function numeriLeggibili(testo: string): string {
+  return testo.replace(/\d{4,}/g, (n) => Number(n).toLocaleString("it-IT"));
+}

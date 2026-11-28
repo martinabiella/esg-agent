@@ -1,13 +1,19 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Geist, Geist_Mono } from "next/font/google";
+import { Geist_Mono, Source_Sans_3, Source_Serif_4 } from "next/font/google";
 import "./globals.css";
 import { Suspense } from "react";
+import { Intestazione } from "./intestazione";
 import { MenuUtente } from "./menu-utente";
 import { ProviderAuth } from "./provider-auth";
 
-const geistSans = Geist({
-  variable: "--font-geist-sans",
+const sourceSans = Source_Sans_3({
+  variable: "--font-source-sans",
+  subsets: ["latin"],
+});
+
+const sourceSerif = Source_Serif_4({
+  variable: "--font-source-serif",
   subsets: ["latin"],
 });
 
@@ -21,22 +27,31 @@ export const metadata: Metadata = {
   description: "Monitoraggio della normativa di sostenibilità UE e Italia",
 };
 
+const logo = (
+  <Link href="/" className="text-lg font-bold text-primary">
+    <span aria-hidden className="text-arancio">(</span>
+    Monitoraggio ESG
+    <span aria-hidden className="text-arancio">)</span>
+  </Link>
+);
+
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
       lang="it"
-      className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
+      className={`${sourceSans.variable} ${sourceSerif.variable} ${geistMono.variable} h-full antialiased`}
     >
       <body className="min-h-full flex flex-col">
         <ProviderAuth>
-          <header className="flex flex-wrap items-center gap-3 border-b px-6 py-3">
-            <Link href="/" className="font-semibold hover:underline">
-              Monitoraggio ESG
-            </Link>
-            <Suspense>
-              <MenuUtente />
-            </Suspense>
-          </header>
+          {/* usePathname() va dentro un Suspense: finché il percorso non è noto si mostra il logo. */}
+          <Suspense fallback={<header className="flex items-center gap-4 border-b px-6 py-3">{logo}</header>}>
+            <Intestazione>
+              {logo}
+              <Suspense>
+                <MenuUtente />
+              </Suspense>
+            </Intestazione>
+          </Suspense>
           <main className="flex-1 px-6 py-6">{children}</main>
         </ProviderAuth>
       </body>

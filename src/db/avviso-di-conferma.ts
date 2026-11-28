@@ -11,7 +11,7 @@ import {
   type RigheAvviso,
 } from "@/lib/avviso-di-conferma";
 
-async function righeAvviso(): Promise<RigheAvviso> {
+export async function righeAvviso(): Promise<RigheAvviso> {
   const recenti = limiteNotizieAvviso(new Date());
   const [attiDaConfermare, cambi, notizieSuAtti, notizieSenzaAtto] = await Promise.all([
     db
