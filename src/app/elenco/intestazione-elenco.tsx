@@ -24,7 +24,7 @@ export function IntestazioneElenco({
   children?: React.ReactNode;
 }) {
   return (
-    <header className="-mx-6 -mt-6 bg-cielo px-6 pt-8">
+    <header className={`-mx-6 -mt-6 bg-cielo px-6 pt-8 ${children ? "" : "pb-6"}`}>
       <div className="mx-auto flex max-w-7xl flex-col gap-5">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>

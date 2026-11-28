@@ -9,6 +9,8 @@ export async function elencoSettori() {
 
 // I Settori con quanti Atti (di quelli rilevanti, abrogati compresi) e quanti Clienti li riguardano.
 // Un Atto «per tutti i Settori» non è contato su nessuno in particolare.
+// Il riferimento è scritto per esteso ("settore"."id"): in un sql`` Drizzle toglie il nome della
+// tabella e un semplice "id" sceglierebbe la colonna id di atto_normativo, contando zero.
 export async function elencoSettoriConConteggi() {
   return db
     .select({
@@ -17,8 +19,8 @@ export async function elencoSettoriConConteggi() {
       descrizione: settore.descrizione,
       atti: sql<number>`(
         SELECT count(*)::int FROM atto_settore a JOIN atto_normativo n ON n.id = a.atto_id
-        WHERE a.settore_id = ${settore.id} AND n.non_rilevante = false)`,
-      clienti: sql<number>`(SELECT count(*)::int FROM cliente_settore c WHERE c.settore_id = ${settore.id})`,
+        WHERE a.settore_id = "settore"."id" AND n.non_rilevante = false)`,
+      clienti: sql<number>`(SELECT count(*)::int FROM cliente_settore c WHERE c.settore_id = "settore"."id")`,
     })
     .from(settore)
     .orderBy(asc(settore.nome));
