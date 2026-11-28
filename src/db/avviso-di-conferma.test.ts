@@ -36,3 +36,48 @@ test("segnaAttoControllato: le novità arrivate dopo l'apertura dell'avviso rest
     SELECT criteri_confermati, provenienza_contenuti FROM atto_normativo WHERE id = 1
   `)).rows, [{ criteri_confermati: true, provenienza_contenuti: "persona" }]);
 });
+
+test("avvisoDiConferma: segna senza Settori solo l'Atto dell'agente senza Settori e non «per tutti i Settori»", async (t) => {
+  const postgres = await postgresDiProva(t);
+  const { queryAttiDaConfermare } = await import("./avviso-di-conferma");
+  const { db } = await import("./index");
+  await postgres.exec(`
+    INSERT INTO settore (id, nome, descrizione) VALUES (1, 'Energia', 'Attività energetiche');
+    INSERT INTO atto_normativo (id, titolo, giurisdizione, tipo, stato, provenienza_contenuti, criteri_confermati, tutti_i_settori)
+    VALUES (1, 'Senza Settori', 'ue', 'direttiva', 'in_vigore', 'agente', false, false),
+           (2, 'Con un Settore', 'ue', 'direttiva', 'in_vigore', 'agente', false, false),
+           (3, 'Per tutti i Settori', 'ue', 'direttiva', 'in_vigore', 'agente', false, true);
+    INSERT INTO atto_settore (atto_id, settore_id) VALUES (2, 1);
+  `);
+
+  const [righe] = await db.batch([queryAttiDaConfermare()]);
+
+  assert.deepEqual(
+    righe.map((r) => { const { id, senza_settori } = r as unknown as { id: number; senza_settori: boolean }; return [id, senza_settori]; }).sort(([a], [b]) => Number(a) - Number(b)),
+    [[1, true], [2, false], [3, false]],
+  );
+});
+
+test("l'Atto della Fonte resta nell'Avviso dopo il controllo, finché riceve un Settore", async (t) => {
+  const postgres = await postgresDiProva(t);
+  const { queryAttiDaConfermare, segnaAttoControllato } = await import("./avviso-di-conferma");
+  const { db } = await import("./index");
+  await postgres.exec(`
+    INSERT INTO fonte (id, nome, url, tipo) VALUES (7, 'Fonte', 'https://example.org', 'ufficiale');
+    INSERT INTO settore (id, nome, descrizione) VALUES (1, 'Energia', 'Attività energetiche');
+    INSERT INTO atto_normativo (id, titolo, giurisdizione, tipo, stato, provenienza_contenuti, fonte_id)
+    VALUES (67, 'Omnibus VIII', 'ue', 'direttiva', 'proposta', 'agente', 7);
+  `);
+
+  assert.equal(await segnaAttoControllato(67, { cambiDiStato: [], notizie: [] }), true);
+  const [daCompletare] = await db.batch([queryAttiDaConfermare()]);
+  assert.equal(daCompletare.length, 1);
+  const riga = daCompletare[0] as unknown as { id: number; contenuti_generati: boolean; senza_settori: boolean };
+  assert.equal(riga.id, 67);
+  assert.equal(riga.contenuti_generati, false);
+  assert.equal(riga.senza_settori, true);
+
+  await postgres.exec("INSERT INTO atto_settore (atto_id, settore_id) VALUES (67, 1)");
+  const [completati] = await db.batch([queryAttiDaConfermare()]);
+  assert.deepEqual(completati, []);
+});
