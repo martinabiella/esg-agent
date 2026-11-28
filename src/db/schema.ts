@@ -96,14 +96,11 @@ export const fonte = pgTable(
   ],
 );
 
-// Gli stessi spazi di /\s/ in chiaveIdentificativo (src/lib/atto-citato.ts).
-const spaziIdentificativo = sql.raw(String.raw`U&'[\0009-\000D\0020\00A0\1680\2000-\200A\2028\2029\202F\205F\3000\FEFF]+'`);
-
 export const attoNormativo = pgTable("atto_normativo", {
   id: serial("id").primaryKey(),
   titolo: text("titolo").notNull(),
   // CELEX, numero COM, numero D.Lgs./DDL: quando esiste
-  identificativoUfficiale: text("identificativo_ufficiale").unique(),
+  identificativoUfficiale: text("identificativo_ufficiale"),
   giurisdizione: giurisdizione("giurisdizione").notNull(),
   tipo: tipoAtto("tipo").notNull(),
   stato: stato("stato").notNull(),
@@ -129,7 +126,7 @@ export const attoNormativo = pgTable("atto_normativo", {
   aggiornatoIl: timestamp("aggiornato_il").notNull().defaultNow(),
 }, (t) => [
   uniqueIndex("atto_normativo_identificativo_normalizzato_idx")
-    .on(sql`upper(regexp_replace(${t.identificativoUfficiale}, ${spaziIdentificativo}, '', 'g'))`),
+    .on(t.giurisdizione, sql`chiave_identificativo(${t.identificativoUfficiale}, ${t.giurisdizione})`),
 ]);
 
 export const statoStorico = pgTable(

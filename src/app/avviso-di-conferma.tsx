@@ -31,7 +31,7 @@ export async function AvvisoDiConferma() {
           {titolo}
         </CardTitle>
         <p className="text-sm text-muted-foreground">
-          Contenuti generati dall&apos;agente e novità da verificare, in ordine di impatto sui Clienti.
+          Contenuti e novità da verificare e Settori da assegnare, in ordine di impatto sui Clienti.
         </p>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
@@ -65,13 +65,15 @@ export async function AvvisoDiConferma() {
                     </ul>
                   )}
                 </div>
-                <PulsanteAttoControllato
-                  attoId={atto.attoId}
-                  mostrate={{
-                    cambiDiStato: atto.cambiDiStato.map((c) => c.id),
-                    notizie: atto.notizie.map((n) => n.id),
-                  }}
-                />
+                {(atto.contenutiGenerati || atto.cambiDiStato.length > 0 || atto.notizie.length > 0) && (
+                  <PulsanteAttoControllato
+                    attoId={atto.attoId}
+                    mostrate={{
+                      cambiDiStato: atto.cambiDiStato.map((c) => c.id),
+                      notizie: atto.notizie.map((n) => n.id),
+                    }}
+                  />
+                )}
               </li>
             ))}
           </ul>

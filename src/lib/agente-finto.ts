@@ -2,7 +2,7 @@
 // stesse regole del database (src/db/ricerche.ts).
 
 import type { AttoDaCreare } from "./atti-nuovi";
-import { type AttoCatalogo, chiaveIdentificativo } from "./atto-citato";
+import { type AttoCatalogo, chiaveAtto } from "./atto-citato";
 import type { CambioApplicato, StatoAtto } from "./cambi-di-stato";
 import type { ArchivioEsecuzioni, DipendenzeEsecuzione, FonteDaControllare, NuovaEsecuzione } from "./esecuzione";
 import type { ClientParallel, RichiestaTaskRun, RisultatoTaskRun } from "./parallel";
@@ -101,7 +101,7 @@ export class ArchivioFinto implements ArchivioEsecuzioni {
     if (!r || r.esito !== "in_corso") return null;
 
     const nuoviAtti = atti.filter(
-      (a) => !this.atti.some((e) => e.identificativoUfficiale && chiaveIdentificativo(e.identificativoUfficiale) === chiaveIdentificativo(a.identificativoUfficiale)),
+      (a) => !this.atti.some((e) => e.identificativoUfficiale && chiaveAtto(e.identificativoUfficiale, e.giurisdizione) === chiaveAtto(a.identificativoUfficiale, a.giurisdizione)),
     );
     for (const a of nuoviAtti) {
       const nuovo = { ...a, id: this.atti.length + 1, fonteId: r.fonteId };
@@ -124,7 +124,7 @@ export class ArchivioFinto implements ArchivioEsecuzioni {
         (a) =>
           !a.nonRilevante &&
           a.identificativoUfficiale !== null &&
-          attiNuovi.some((i) => chiaveIdentificativo(i) === chiaveIdentificativo(a.identificativoUfficiale ?? "")),
+          attiNuovi.includes(chiaveAtto(a.identificativoUfficiale, a.giurisdizione)),
       );
       const collegati = [...new Set([...n.atti, ...daNuovi.map((a) => a.id)])];
       this.notizie.push({ ...n, atti: collegati, id: this.notizie.length + 1 });

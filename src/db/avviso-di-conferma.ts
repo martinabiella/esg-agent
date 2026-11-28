@@ -1,4 +1,4 @@
-import { and, asc, eq, gte, inArray, isNull, notExists, sql } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, isNull, notExists, or, sql } from "drizzle-orm";
 import { db } from "./index";
 import { impattoPerAtto } from "./applicabilita";
 import { cambiDiStatoNonVisti } from "./cambi-di-stato";
@@ -11,21 +11,24 @@ import {
   type RigheAvviso,
 } from "@/lib/avviso-di-conferma";
 
-// Atti con contenuti dell'agente non confermati. Esportata perché i test la
-// eseguono su Postgres in memoria tramite db.batch.
+// Controllare i contenuti e assegnare i Settori sono due cose distinte.
 export function queryAttiDaConfermare() {
+  const contenutiGenerati = sql<boolean>`${attoNormativo.provenienzaContenuti} = 'agente' AND NOT ${attoNormativo.criteriConfermati}`;
+  const senzaSettori = sql<boolean>`(${attoNormativo.fonteId} IS NOT NULL OR ${attoNormativo.provenienzaContenuti} = 'agente')
+    AND NOT ${attoNormativo.tuttiISettori}
+    AND NOT EXISTS (SELECT 1 FROM ${attoSettore} WHERE ${attoSettore.attoId} = ${attoNormativo.id})`;
   return db
     .select({
       attoId: attoNormativo.id,
       titolo: attoNormativo.titolo,
       aggiornatoIl: attoNormativo.aggiornatoIl,
-      senzaSettori: sql<boolean>`NOT ${attoNormativo.tuttiISettori} AND NOT EXISTS (SELECT 1 FROM ${attoSettore} WHERE ${attoSettore.attoId} = ${attoNormativo.id})`.as("senza_settori"),
+      contenutiGenerati: contenutiGenerati.as("contenuti_generati"),
+      senzaSettori: senzaSettori.as("senza_settori"),
     })
     .from(attoNormativo)
     .where(
       and(
-        eq(attoNormativo.provenienzaContenuti, "agente"),
-        eq(attoNormativo.criteriConfermati, false),
+        or(contenutiGenerati, senzaSettori),
         eq(attoNormativo.nonRilevante, false),
       ),
     );

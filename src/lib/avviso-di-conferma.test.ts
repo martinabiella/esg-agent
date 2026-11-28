@@ -11,7 +11,7 @@ const vuote: RigheAvviso = {
 
 test("un Atto con contenuti generati, un cambio di Stato e una Notizia è una sola voce con tre motivi", () => {
   const { atti, notizie } = costruisciAvviso({
-    attiDaConfermare: [{ attoId: 1, titolo: "CSDDD Omnibus", aggiornatoIl: "2026-11-01T10:00:00.000Z", senzaSettori: false }],
+    attiDaConfermare: [{ attoId: 1, titolo: "CSDDD Omnibus", aggiornatoIl: "2026-11-01T10:00:00.000Z", contenutiGenerati: true, senzaSettori: false }],
     cambiDiStato: [{ id: 4, attoId: 1, titolo: "CSDDD Omnibus", stato: "approvato", data: "2026-11-10" }],
     notizieSuAtti: [{ notiziaId: 7, notiziaTitolo: "Slitta l'obbligo", notiziaCreataIl: "2026-01-01T00:00:00.000Z", attoId: 1, attoTitolo: "CSDDD Omnibus" }],
     notizieSenzaAtto: [],
@@ -117,8 +117,8 @@ test("un Atto dell'agente senza Settori compare nell'Avviso con il motivo «Sett
   const { atti } = costruisciAvviso({
     ...vuote,
     attiDaConfermare: [
-      { attoId: 67, titolo: "Omnibus VIII", aggiornatoIl: "2026-11-25T10:00:00.000Z", senzaSettori: true },
-      { attoId: 68, titolo: "CSRD", aggiornatoIl: "2026-11-25T10:00:00.000Z", senzaSettori: false },
+      { attoId: 67, titolo: "Omnibus VIII", aggiornatoIl: "2026-11-25T10:00:00.000Z", contenutiGenerati: false, senzaSettori: true },
+      { attoId: 68, titolo: "CSRD", aggiornatoIl: "2026-11-25T10:00:00.000Z", contenutiGenerati: true, senzaSettori: false },
     ],
   });
   assert.deepEqual(atti.map((a) => [a.attoId, a.senzaSettori]), [[67, true], [68, false]]);
