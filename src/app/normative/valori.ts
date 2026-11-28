@@ -26,26 +26,3 @@ export function valoriDaAtto(atto: Atto): ValoriModuloAtto {
     nonRilevante: atto.nonRilevante,
   };
 }
-
-export function valoriAttoNuovo(): ValoriModuloAtto {
-  return {
-    titolo: "",
-    identificativoUfficiale: "",
-    giurisdizione: "",
-    tipo: "",
-    stato: "",
-    dataStato: new Date().toISOString().slice(0, 10),
-    summary: "",
-    urlTesto: "",
-    recepimentoEntro: "",
-    tuttiISettori: false,
-    settori: [],
-    temi: [],
-    nuovoTema: "",
-    criteriTesto: "",
-    soglie: [],
-    minimoSoglie: "",
-    relazioni: [],
-    nonRilevante: false,
-  };
-}

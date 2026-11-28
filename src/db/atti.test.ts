@@ -51,7 +51,7 @@ test("creaAtto da una Notizia inesistente: non crea nulla", async (t) => {
 
   const esito = await creaAtto(campi(), 99);
 
-  assert.deepEqual(esito, { ok: false, motivo: "collegamento_inesistente" });
+  assert.deepEqual(esito, { ok: false, motivo: "notizia_non_disponibile" });
   assert.deepEqual((await postgres.query(`SELECT id FROM atto_normativo`)).rows, []);
 });
 
@@ -74,8 +74,44 @@ test("creaAtto da una Notizia già collegata a un Atto: non crea un secondo Atto
   assert.equal((await creaAtto(campi(), 1)).ok, true);
   const secondo = await creaAtto({ ...campi(), titolo: "Doppione" }, 1);
 
-  assert.deepEqual(secondo, { ok: false, motivo: "notizia_gia_collegata" });
+  assert.deepEqual(secondo, { ok: false, motivo: "notizia_non_disponibile" });
   assert.deepEqual((await postgres.query(`SELECT count(*)::int AS n FROM atto_normativo`)).rows, [{ n: 1 }]);
+});
+
+test("due invii dalla stessa Notizia creano un solo Atto e un solo Tema", async (t) => {
+  const postgres = await preparaEsecuzione(t);
+  const { creaAtto } = await import("./atti");
+  await postgres.exec(`
+    INSERT INTO notizia (id, titolo, fonte, url, segnala_novita)
+    VALUES (1, 'Proposta', 'Fonte', 'https://example.org/proposta', true)
+  `);
+
+  const esiti = await Promise.all([
+    creaAtto({ ...campi(), nuovoTema: "Clima" }, 1),
+    creaAtto({ ...campi(), nuovoTema: "Energia" }, 1),
+  ]);
+
+  assert.equal(esiti.filter((e) => e.ok).length, 1);
+  assert.deepEqual(esiti.find((e) => !e.ok), { ok: false, motivo: "notizia_non_disponibile" });
+  assert.deepEqual((await postgres.query(`
+    SELECT (SELECT count(*)::int FROM atto_normativo) AS atti,
+           (SELECT count(*)::int FROM tema) AS temi,
+           (SELECT count(*)::int FROM notizia_atto) AS collegamenti
+  `)).rows, [{ atti: 1, temi: 1, collegamenti: 1 }]);
+});
+
+test("un salvataggio fallito lascia la Notizia disponibile per un nuovo tentativo", async (t) => {
+  const postgres = await preparaEsecuzione(t);
+  const { creaAtto } = await import("./atti");
+  await postgres.exec(`
+    INSERT INTO notizia (id, titolo, fonte, url, segnala_novita)
+    VALUES (1, 'Proposta', 'Fonte', 'https://example.org/proposta', true)
+  `);
+
+  const primo = await creaAtto({ ...campi(), settori: [999] }, 1);
+  assert.deepEqual(primo, { ok: false, motivo: "collegamento_inesistente" });
+  assert.deepEqual((await postgres.query("SELECT controllata_il FROM notizia WHERE id = 1")).rows, [{ controllata_il: null }]);
+  assert.equal((await creaAtto(campi(), 1)).ok, true);
 });
 
 test("creaAtto con una Relazione: salva il collegamento all'altro Atto", async (t) => {
@@ -90,4 +126,23 @@ test("creaAtto con una Relazione: salva il collegamento all'altro Atto", async (
 
   assert.equal(esito.ok, true);
   assert.deepEqual((await postgres.query(`SELECT a_atto_id, tipo FROM relazione_atti`)).rows, [{ a_atto_id: 55, tipo: "modifica" }]);
+});
+
+test("aggiornaAtto conserva una Relazione e salva una nuova Relazione", async (t) => {
+  const postgres = await preparaEsecuzione(t);
+  const { aggiornaAtto } = await import("./atti");
+  await postgres.exec(`
+    INSERT INTO atto_normativo (id, titolo, giurisdizione, tipo, stato)
+    VALUES (10, 'Atto da modificare', 'ue', 'direttiva', 'in_discussione'),
+           (11, 'Atto collegato', 'ue', 'direttiva', 'in_vigore'),
+           (12, 'Altro Atto', 'ue', 'direttiva', 'in_vigore');
+    INSERT INTO relazione_atti (da_atto_id, a_atto_id, tipo) VALUES (10, 11, 'modifica');
+  `);
+  const esito = await aggiornaAtto(10, { ...campi(), relazioni: [
+    { attoId: 11, tipo: "modifica" }, { attoId: 12, tipo: "sostituisce" },
+  ] });
+  assert.equal(esito.ok, true);
+  assert.deepEqual((await postgres.query("SELECT a_atto_id, tipo FROM relazione_atti ORDER BY a_atto_id")).rows, [
+    { a_atto_id: 11, tipo: "modifica" }, { a_atto_id: 12, tipo: "sostituisce" },
+  ]);
 });

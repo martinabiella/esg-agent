@@ -110,12 +110,12 @@ async function validaCollegamenti(
   return validaRelazioni(esito.valori.relazioni, id, esito.valori.giurisdizione, destinazioni);
 }
 
-function erroreScrittura(motivo: "identificativo_duplicato" | "collegamento_inesistente" | "non_trovato" | "notizia_gia_collegata", duplicatoId?: number | null) {
+function erroreScrittura(motivo: "identificativo_duplicato" | "collegamento_inesistente" | "non_trovato" | "notizia_non_disponibile", duplicatoId?: number | null) {
   if (motivo === "identificativo_duplicato") {
     return { campo: "identificativoUfficiale" as const, messaggio: "Esiste già un Atto con questo identificativo ufficiale.", duplicatoId: duplicatoId ?? undefined };
   }
-  if (motivo === "notizia_gia_collegata") {
-    return { campo: "generale" as const, messaggio: "La Notizia è già collegata a un Atto: apri la home per vedere l'Avviso aggiornato." };
+  if (motivo === "notizia_non_disponibile") {
+    return { campo: "generale" as const, messaggio: "La Notizia non è più in attesa di un Atto: torna alla home." };
   }
   if (motivo === "collegamento_inesistente") {
     return { campo: "relazioni" as const, messaggio: "Un Settore, Tema o Atto collegato non esiste più: aggiorna la pagina." };

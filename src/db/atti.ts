@@ -207,21 +207,19 @@ function elencoSql<T>(valori: readonly T[], tipo: string) {
   return sql`ARRAY[${sql.join(valori.map((v) => sql`${v}`), sql`, `)}]::${sql.raw(tipo)}`;
 }
 
+function righeRelazioni(valori: CampiAtto["relazioni"]) {
+  return sql.join(valori.map((r) => sql`(${r.attoId}::integer, ${r.tipo}::tipo_relazione)`), sql`, `);
+}
+
 function relazioniValues(valori: CampiAtto["relazioni"]) {
   if (valori.length === 0) return sql`SELECT id, NULL::integer, NULL::tipo_relazione FROM nuovo WHERE false`;
   return sql`SELECT nuovo.id, righe.atto_id, righe.tipo
-    FROM nuovo CROSS JOIN (VALUES ${sql.join(
-      valori.map((r) => sql`(${r.attoId}::integer, ${r.tipo}::tipo_relazione)`),
-      sql`, `,
-    )}) AS righe(atto_id, tipo)`;
+    FROM nuovo CROSS JOIN (VALUES ${righeRelazioni(valori)}) AS righe(atto_id, tipo)`;
 }
 
 function relazioniDaConservare(valori: CampiAtto["relazioni"]) {
   if (valori.length === 0) return sql`false`;
-  return sql`NOT EXISTS (SELECT 1 FROM (VALUES ${sql.join(
-    valori.map((r) => sql`(${r.attoId}::integer, ${r.tipo}::tipo_relazione)`),
-    sql`, `,
-  )}) AS righe(atto_id, tipo)
+  return sql`NOT EXISTS (SELECT 1 FROM (VALUES ${righeRelazioni(valori)}) AS righe(atto_id, tipo)
     WHERE righe.atto_id = relazione_atti.a_atto_id AND righe.tipo = relazione_atti.tipo)`;
 }
 
@@ -247,30 +245,38 @@ async function idAttoDuplicato({ identificativoUfficiale, giurisdizione }: Campi
 export type EsitoScritturaAtto =
   | { ok: true; id: number }
   | { ok: false; motivo: "identificativo_duplicato"; duplicatoId: number | null }
-  | { ok: false; motivo: "non_trovato" | "collegamento_inesistente" | "notizia_gia_collegata" };
+  | { ok: false; motivo: "non_trovato" | "collegamento_inesistente" | "notizia_non_disponibile" };
 
 export async function creaAtto(valori: CampiAtto, daNotiziaId: number | null = null): Promise<EsitoScritturaAtto> {
   const nuoviTemi = valori.nuovoTema;
+  // L'UPDATE serializza le creazioni dalla stessa Notizia. Dopo l'attesa
+  // Postgres rivaluta «controllata_il IS NULL», anche se l'istruzione era già iniziata.
   try {
     const risultato = await db.execute<{ id: number }>(sql`
-      WITH tema_nuovo AS (
-        INSERT INTO tema (nome)
-        SELECT ${nuoviTemi}::text WHERE ${nuoviTemi !== null}
-        ON CONFLICT DO NOTHING
-        RETURNING id
-      ), temi_scelti AS (
-        SELECT id FROM tema
-        WHERE id = ANY(${elencoSql(valori.temi, "int[]")})
-          OR id IN (SELECT id FROM tema_nuovo)
-          OR (${nuoviTemi}::text IS NOT NULL AND lower(nome) = lower(${nuoviTemi}::text))
+      WITH notizia_controllata AS (
+        UPDATE notizia
+        SET controllata_il = now()
+        WHERE id = ${daNotiziaId}::int AND segnala_novita AND controllata_il IS NULL
+          AND NOT EXISTS (SELECT 1 FROM notizia_atto WHERE notizia_id = notizia.id)
+        RETURNING id, controllata_il
       ), nuovo AS (
         INSERT INTO atto_normativo
           (titolo, identificativo_ufficiale, giurisdizione, tipo, stato, summary, url_testo,
            criteri_soglie, criteri_testo, criteri_confermati, tutti_i_settori, non_rilevante,
            recepimento_entro, provenienza_contenuti, aggiornato_il)
         SELECT ${datiAtto(valori)}
-        WHERE ${daNotiziaId === null} OR NOT EXISTS (SELECT 1 FROM notizia_atto WHERE notizia_id = ${daNotiziaId}::int)
+        WHERE ${daNotiziaId === null} OR EXISTS (SELECT 1 FROM notizia_controllata)
         RETURNING id
+      ), tema_nuovo AS (
+        INSERT INTO tema (nome)
+        SELECT ${nuoviTemi}::text FROM nuovo WHERE ${nuoviTemi !== null}
+        ON CONFLICT DO NOTHING
+        RETURNING id
+      ), temi_scelti AS (
+        SELECT id FROM tema
+        WHERE id = ANY(${elencoSql(valori.temi, "int[]")})
+          OR (${nuoviTemi}::text IS NOT NULL AND lower(nome) = lower(${nuoviTemi}::text))
+        UNION SELECT id FROM tema_nuovo
       ), inserisci_settori AS (
         INSERT INTO atto_settore (atto_id, settore_id)
         SELECT nuovo.id, unnest(${elencoSql(valori.settori, "int[]")}) FROM nuovo
@@ -285,11 +291,11 @@ export async function creaAtto(valori: CampiAtto, daNotiziaId: number | null = n
         ${relazioniValues(valori.relazioni)}
       ), collega_notizia AS (
         INSERT INTO notizia_atto (notizia_id, atto_id, controllata_il)
-        SELECT ${daNotiziaId}::int, nuovo.id, now() FROM nuovo WHERE ${daNotiziaId !== null}
+        SELECT notizia_controllata.id, nuovo.id, notizia_controllata.controllata_il
+        FROM nuovo CROSS JOIN notizia_controllata
       )
       SELECT id FROM nuovo`);
-    // Nessuna riga: la Notizia è stata collegata a un Atto da un'altra richiesta.
-    if (risultato.rows.length === 0) return { ok: false, motivo: "notizia_gia_collegata" };
+    if (risultato.rows.length === 0) return { ok: false, motivo: "notizia_non_disponibile" };
     return { ok: true, id: risultato.rows[0].id };
   } catch (e) {
     const codice = codiceErrore(e);
@@ -355,10 +361,7 @@ export async function aggiornaAtto(id: number, valori: CampiAtto): Promise<Esito
       ), inserisci_relazioni AS (
         INSERT INTO relazione_atti (da_atto_id, a_atto_id, tipo)
         SELECT ${id}, righe.atto_id, righe.tipo
-        FROM (VALUES ${valori.relazioni.length ? sql.join(
-          valori.relazioni.map((r) => sql`(${r.attoId}::integer, ${r.tipo}::tipo_relazione)`),
-          sql`, `,
-        ) : sql`(NULL::integer, NULL::tipo_relazione)`}) AS righe(atto_id, tipo)
+        FROM (VALUES ${valori.relazioni.length ? righeRelazioni(valori.relazioni) : sql`(NULL::integer, NULL::tipo_relazione)`}) AS righe(atto_id, tipo)
         WHERE righe.atto_id IS NOT NULL
         ON CONFLICT DO NOTHING
       ), inserisci_storico AS (

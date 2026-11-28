@@ -9,7 +9,7 @@ import { puoCreareAttoDaNotizia, valoriAttoDaNotizia } from "@/lib/atto-da-notiz
 import { idIntero } from "@/lib/id";
 import { creaAttoAzione, creaAttoDaNotiziaAzione } from "../azioni";
 import { FormAtto } from "../form-atto";
-import { valoriAttoNuovo } from "../valori";
+import { valoriAttoNuovo } from "@/lib/atto";
 
 export const metadata = { title: "Nuovo Atto · Monitoraggio ESG" };
 

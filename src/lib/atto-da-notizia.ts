@@ -2,7 +2,7 @@
 //
 // Valori iniziali del form di creazione Atto quando parte da una Notizia che
 // segnala una nuova normativa. Sono solo suggerimenti: la persona li modifica.
-import type { ValoriModuloAtto } from "./atto";
+import { valoriAttoNuovo, type ValoriModuloAtto } from "./atto";
 import { tipoAmmesso, type GiurisdizioneAtto, type TipoAtto } from "./tipi-atto";
 
 function giurisdizioneSuggerita(titolo: string, url: string): GiurisdizioneAtto | "" {
@@ -11,11 +11,10 @@ function giurisdizioneSuggerita(titolo: string, url: string): GiurisdizioneAtto 
     host = new URL(url).hostname.toLowerCase();
   } catch {}
   if (host === "europa.eu" || host.endsWith(".europa.eu")) return "ue";
-  if (host.endsWith(".it")) return "italia";
   const t = titolo.toLowerCase();
   if (/\b(ue|unione europea|commissione europea|parlamento europeo)\b/.test(t)) return "ue";
   if (/\b(italia|italiano|italiana|governo|gazzetta ufficiale)\b|decreto legislativo|disegno di legge|d\.lgs/.test(t)) return "italia";
-  return "";
+  return host.endsWith(".it") ? "italia" : "";
 }
 
 const INDIZI_TIPO: [RegExp, TipoAtto][] = [
@@ -37,28 +36,16 @@ export function valoriAttoDaNotizia(
   const tipoTrovato = INDIZI_TIPO.find(([indizio]) => indizio.test(titolo))?.[1];
   const tipo = giurisdizione && tipoTrovato && tipoAmmesso(tipoTrovato, giurisdizione) ? tipoTrovato : "";
   return {
+    ...valoriAttoNuovo(oggi),
     titolo: notizia.titolo,
-    identificativoUfficiale: "",
     giurisdizione,
     tipo,
     stato: "in_discussione",
-    dataStato: oggi,
-    summary: "",
     urlTesto: notizia.url,
-    recepimentoEntro: "",
-    tuttiISettori: false,
-    settori: [],
-    temi: [],
-    nuovoTema: "",
-    criteriTesto: "",
-    soglie: [],
-    minimoSoglie: "",
-    relazioni: [],
-    nonRilevante: false,
   };
 }
 
 // Il pulsante e l'azione valgono solo per una Notizia che segnala una novità e non ha Atti collegati.
-export function puoCreareAttoDaNotizia(notizia: { segnalaNovita: boolean; atti: readonly unknown[] }): boolean {
-  return notizia.segnalaNovita && notizia.atti.length === 0;
+export function puoCreareAttoDaNotizia(notizia: { segnalaNovita: boolean; controllataIl: Date | null; atti: readonly unknown[] }): boolean {
+  return notizia.segnalaNovita && notizia.controllataIl === null && notizia.atti.length === 0;
 }

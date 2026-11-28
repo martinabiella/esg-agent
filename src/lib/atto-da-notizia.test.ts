@@ -18,6 +18,12 @@ test("suggerisce Giurisdizione UE dal dominio e Tipo dal titolo", () => {
   assert.equal(v.tipo, "direttiva");
 });
 
+test("un titolo esplicitamente UE prevale sul dominio italiano dell'editore", () => {
+  const v = valoriAttoDaNotizia(notizia("Nuova direttiva UE sulle emissioni", "https://editore.it/x"));
+  assert.equal(v.giurisdizione, "ue");
+  assert.equal(v.tipo, "direttiva");
+});
+
 test("suggerisce Giurisdizione Italia dal titolo quando il dominio non basta", () => {
   const v = valoriAttoDaNotizia(notizia("Decreto legislativo sul reporting, il Governo approva", "https://example.org/b"));
   assert.equal(v.giurisdizione, "italia");
@@ -41,7 +47,9 @@ test("scarta un Tipo non ammesso dalla Giurisdizione suggerita", () => {
 });
 
 test("si può creare un Atto solo da una Notizia con flag e senza Atti collegati", () => {
-  assert.equal(puoCreareAttoDaNotizia({ segnalaNovita: true, atti: [] }), true);
-  assert.equal(puoCreareAttoDaNotizia({ segnalaNovita: false, atti: [] }), false);
-  assert.equal(puoCreareAttoDaNotizia({ segnalaNovita: true, atti: [{ id: 1 }] }), false);
+  const nonControllata = { segnalaNovita: true, controllataIl: null, atti: [] };
+  assert.equal(puoCreareAttoDaNotizia(nonControllata), true);
+  assert.equal(puoCreareAttoDaNotizia({ ...nonControllata, segnalaNovita: false }), false);
+  assert.equal(puoCreareAttoDaNotizia({ ...nonControllata, atti: [{ id: 1 }] }), false);
+  assert.equal(puoCreareAttoDaNotizia({ ...nonControllata, controllataIl: new Date() }), false);
 });
