@@ -3,6 +3,7 @@ import { Badge } from "@/components/ui/badge";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { BarraFasi } from "@/app/panoramica/barra-fasi";
+import { IconaSettore } from "@/app/settori/icona-settore";
 import { ThOrdinabile } from "@/app/elenco/th-ordinabile";
 import type { RigaNormativa } from "@/db/lista-normative";
 import { etichettaGiurisdizione, etichettaStato, etichettaTipoAtto } from "@/lib/etichette";
@@ -25,8 +26,9 @@ function Chip({ voci, variante }: { voci: { id: number; nome: string }[]; varian
         <li key={v.id}>
           <Badge
             variant={variante === "tema" ? "outline" : "secondary"}
-            className={variante === "tema" ? "border-primary/40 text-primary" : "bg-cielo text-primary"}
+            className={variante === "tema" ? "border-primary/40 text-primary" : "gap-1 bg-cielo text-primary"}
           >
+            {variante === "settore" && <IconaSettore nome={v.nome} className="size-3" />}
             {v.nome}
           </Badge>
         </li>
