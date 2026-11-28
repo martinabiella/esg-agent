@@ -93,19 +93,28 @@ test("trovaAttoCitato: titolo vuoto o di sola punteggiatura non riconosce nulla"
   );
 });
 
-test("chiaveIdentificativo ignora i prefissi italiani (D.L., D.Lgs., L., D.P.R.) e le varianti final/definitivo", () => {
-  assert.equal(chiaveIdentificativo("D.L. 177/2026"), chiaveIdentificativo("177/2026"));
-  assert.equal(chiaveIdentificativo("DL 177/2026"), chiaveIdentificativo("d.l. 177/2026"));
-  assert.equal(chiaveIdentificativo("D.Lgs. 125/2024"), chiaveIdentificativo("125/2024"));
-  assert.equal(chiaveIdentificativo("L. 10/2020"), chiaveIdentificativo("10/2020"));
-  assert.equal(chiaveIdentificativo("COM(2026) 590 definitivo"), chiaveIdentificativo("COM(2026) 590 final"));
-  assert.equal(chiaveIdentificativo("COM(2026) 590 def."), chiaveIdentificativo("COM(2026) 590"));
+test("chiaveIdentificativo ignora i prefissi italiani (D.L., D.Lgs., L.) e le varianti final/definitivo", () => {
+  assert.equal(chiaveIdentificativo("D.L. 177/2026", "italia"), chiaveIdentificativo("177/2026", "italia"));
+  assert.equal(chiaveIdentificativo("DL 177/2026", "italia"), chiaveIdentificativo("d.l. 177/2026", "italia"));
+  assert.equal(chiaveIdentificativo("D.Lgs. 125/2024", "italia"), chiaveIdentificativo("125/2024", "italia"));
+  assert.equal(chiaveIdentificativo("L. 10/2020", "italia"), chiaveIdentificativo("10/2020", "italia"));
+  assert.equal(chiaveIdentificativo("COM(2026) 590 definitivo", "ue"), chiaveIdentificativo("COM(2026) 590 final", "ue"));
+  assert.equal(chiaveIdentificativo("COM(2026) 590 def.", "ue"), chiaveIdentificativo("COM(2026) 590", "ue"));
+});
+
+test("le varianti COM coincidono anche senza spazio prima del suffisso", () => {
+  assert.equal(chiaveIdentificativo("COM(2026)590final", "ue"), chiaveIdentificativo("COM(2026) 590 definitivo", "ue"));
+});
+
+test("un numero uguale non collega un Atto UE a una legge italiana", () => {
+  const citato = { identificativoUfficiale: "125/2024", titolo: "Atto UE", giurisdizione: "ue" } as const;
+  assert.deepEqual(trovaAttoCitato(citato, [DLGS_125]), { esito: "assente" });
 });
 
 test("chiaveIdentificativo tiene distinti Atti diversi: Camera e Senato, Direttiva e Regolamento UE", () => {
-  assert.notEqual(chiaveIdentificativo("A.C. 3133/2026"), chiaveIdentificativo("A.S. 3133/2026"));
-  assert.notEqual(chiaveIdentificativo("A.C. 3133/2026"), chiaveIdentificativo("3133/2026"));
-  assert.notEqual(chiaveIdentificativo("Direttiva (UE) 2022/2464"), chiaveIdentificativo("Regolamento (UE) 2022/2464"));
+  assert.notEqual(chiaveIdentificativo("A.C. 3133/2026", "italia"), chiaveIdentificativo("A.S. 3133/2026", "italia"));
+  assert.notEqual(chiaveIdentificativo("A.C. 3133/2026", "italia"), chiaveIdentificativo("3133/2026", "italia"));
+  assert.notEqual(chiaveIdentificativo("Direttiva (UE) 2022/2464", "ue"), chiaveIdentificativo("Regolamento (UE) 2022/2464", "ue"));
 });
 
 test("trovaAttoCitato riconosce lo stesso decreto-legge e la stessa proposta con identificativi scritti diversi", () => {
@@ -144,7 +153,7 @@ test("trovaAttoCitato: la grafia identica a un Atto del catalogo vince anche se 
 });
 
 test("chiaveIdentificativo: il D.P.R. ha una numerazione sua e non si unisce a leggi e decreti; «n.» dopo il prefisso si ignora", () => {
-  assert.notEqual(chiaveIdentificativo("D.P.R. 445/2000"), chiaveIdentificativo("L. 445/2000"));
-  assert.equal(chiaveIdentificativo("D.Lgs. n. 125/2024"), chiaveIdentificativo("125/2024"));
-  assert.equal(chiaveIdentificativo("Legge n. 10/2020"), chiaveIdentificativo("10/2020"));
+  assert.notEqual(chiaveIdentificativo("D.P.R. 445/2000", "italia"), chiaveIdentificativo("L. 445/2000", "italia"));
+  assert.equal(chiaveIdentificativo("D.Lgs. n. 125/2024", "italia"), chiaveIdentificativo("125/2024", "italia"));
+  assert.equal(chiaveIdentificativo("Legge n. 10/2020", "italia"), chiaveIdentificativo("10/2020", "italia"));
 });

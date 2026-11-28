@@ -234,6 +234,16 @@ function datiAtto(valori: CampiAtto) {
     ${valori.recepimentoEntro}::date, 'persona'::provenienza, now()`;
 }
 
+async function idAttoDuplicato({ identificativoUfficiale, giurisdizione }: CampiAtto) {
+  if (!identificativoUfficiale) return null;
+  const [duplicato] = await db.select({ id: attoNormativo.id }).from(attoNormativo).where(and(
+    eq(attoNormativo.giurisdizione, giurisdizione),
+    sql`chiave_identificativo(${attoNormativo.identificativoUfficiale}, ${attoNormativo.giurisdizione})
+      = chiave_identificativo(${identificativoUfficiale}, ${giurisdizione}::giurisdizione)`,
+  ));
+  return duplicato?.id ?? null;
+}
+
 export type EsitoScritturaAtto =
   | { ok: true; id: number }
   | { ok: false; motivo: "identificativo_duplicato"; duplicatoId: number | null }
@@ -284,10 +294,7 @@ export async function creaAtto(valori: CampiAtto, daNotiziaId: number | null = n
   } catch (e) {
     const codice = codiceErrore(e);
     if (codice === VIOLAZIONE_UNICITA) {
-      const [duplicato] = valori.identificativoUfficiale
-        ? await db.select({ id: attoNormativo.id }).from(attoNormativo).where(eq(attoNormativo.identificativoUfficiale, valori.identificativoUfficiale))
-        : [];
-      return { ok: false, motivo: "identificativo_duplicato", duplicatoId: duplicato?.id ?? null };
+      return { ok: false, motivo: "identificativo_duplicato", duplicatoId: await idAttoDuplicato(valori) };
     }
     if (codice === VIOLAZIONE_CHIAVE_ESTERNA) return { ok: false, motivo: "collegamento_inesistente" };
     throw e;
@@ -365,10 +372,7 @@ export async function aggiornaAtto(id: number, valori: CampiAtto): Promise<Esito
   } catch (e) {
     const codice = codiceErrore(e);
     if (codice === VIOLAZIONE_UNICITA) {
-      const [duplicato] = valori.identificativoUfficiale
-        ? await db.select({ id: attoNormativo.id }).from(attoNormativo).where(eq(attoNormativo.identificativoUfficiale, valori.identificativoUfficiale))
-        : [];
-      return { ok: false, motivo: "identificativo_duplicato", duplicatoId: duplicato?.id ?? null };
+      return { ok: false, motivo: "identificativo_duplicato", duplicatoId: await idAttoDuplicato(valori) };
     }
     if (codice === VIOLAZIONE_CHIAVE_ESTERNA) return { ok: false, motivo: "collegamento_inesistente" };
     throw e;

@@ -4,8 +4,8 @@
 // una persona deve controllare qualcosa. Le righe arrivano da src/db/avviso-di-conferma.ts.
 
 export type RigheAvviso = {
-  // Atti con contenuti generati dall'agente non ancora confermati.
-  attiDaConfermare: { attoId: number; titolo: string; aggiornatoIl: string; senzaSettori: boolean }[];
+  // Atti dell'agente da confermare o a cui manca un Settore.
+  attiDaConfermare: { attoId: number; titolo: string; aggiornatoIl: string; contenutiGenerati: boolean; senzaSettori: boolean }[];
   // Cambi di Stato rilevati dall'agente e non ancora visti.
   cambiDiStato: { id: number; attoId: number; titolo: string; stato: string; data: string }[];
   // Notizie che segnalano una novità, per ogni Atto collegato non ancora controllato.
@@ -46,7 +46,7 @@ export function costruisciAvviso(righe: RigheAvviso): Avviso {
 
   for (const a of righe.attiDaConfermare) {
     const v = voce(a.attoId, a.titolo);
-    v.contenutiGenerati = true;
+    v.contenutiGenerati = a.contenutiGenerati;
     v.senzaSettori = a.senzaSettori;
     movimento(v, a.aggiornatoIl.slice(0, 10));
   }
