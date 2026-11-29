@@ -21,5 +21,14 @@ export default async function PaginaAuth({ params }: PageProps<"/auth/[path]">) 
   const vista = viste.get(path);
   if (!vista) notFound();
 
-  return <div className="mt-12 flex justify-center">{vista}</div>;
+  return (
+    <div className="mt-12 flex flex-col items-center gap-8">
+      <p className="text-2xl font-bold text-primary">
+        <span aria-hidden className="text-arancio">(</span>
+        Monitoraggio ESG
+        <span aria-hidden className="text-arancio">)</span>
+      </p>
+      {vista}
+    </div>
+  );
 }

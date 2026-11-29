@@ -1,10 +1,10 @@
-import Link from "next/link";
 import { connection } from "next/server";
-import { Button } from "@/components/ui/button";
+import { NavLink } from "./nav-link";
 import { auth } from "@/lib/auth";
 import { UserButton } from "@/components/auth/user/user-button";
 
 const voci = [
+  { href: "/", label: "Panoramica" },
   { href: "/normative", label: "Normative" },
   { href: "/settori", label: "Settori" },
   { href: "/clienti", label: "Clienti" },
@@ -18,11 +18,11 @@ export async function MenuUtente() {
   if (!sessione?.user) return null;
   return (
     <>
-      <nav className="flex gap-1 text-sm" aria-label="Navigazione principale">
+      <nav className="flex flex-wrap gap-1" aria-label="Navigazione principale">
         {voci.map((v) => (
-          <Button key={v.href} variant="ghost" size="sm" render={<Link href={v.href} />}>
+          <NavLink key={v.href} href={v.href}>
             {v.label}
-          </Button>
+          </NavLink>
         ))}
       </nav>
       <UserButton className="ml-auto" size="icon" align="end" hideSettings />

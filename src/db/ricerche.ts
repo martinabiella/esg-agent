@@ -124,8 +124,8 @@ async function completaRicerca(
         AND EXISTS (SELECT 1 FROM ricerca_bloccata)
         AND c.data > COALESCE((SELECT max(s.data) FROM stato_storico s WHERE s.atto_id = c.atto_id), '-infinity'::date)
     ), storico_nuovo AS (
-      INSERT INTO stato_storico (atto_id, stato, data, provenienza)
-      SELECT atto_id, stato, data, 'agente'::provenienza FROM cambi_validi
+      INSERT INTO stato_storico (atto_id, stato, data, provenienza, rilevato_il)
+      SELECT atto_id, stato, data, 'agente'::provenienza, now() FROM cambi_validi
       ON CONFLICT (atto_id, stato, data) WHERE provenienza = 'agente' DO NOTHING
       RETURNING atto_id, stato, data
     ), stato_aggiornato AS (

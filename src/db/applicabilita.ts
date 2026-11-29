@@ -77,6 +77,8 @@ function valuta(
 export type ClienteSoggetto = { cliente: ClienteConSettori; valutazione: Valutazione };
 
 // Clienti da mostrare nella scheda di un Atto: applicabili e da verificare (esito effettivo).
+// Con `conEsclusiAMano` restano anche quelli che una persona ha escluso con un Override,
+// così si può ripensare la decisione.
 export async function clientiSoggetti(atto: {
   id: number;
   aggiornatoIl: Date;
@@ -84,7 +86,7 @@ export async function clientiSoggetti(atto: {
   criteriTesto: string;
   tuttiISettori: boolean;
   settori: { id: number }[];
-}): Promise<ClienteSoggetto[]> {
+}, opzioni: { conEsclusiAMano?: boolean } = {}): Promise<ClienteSoggetto[]> {
   const [clienti, override] = await Promise.all([
     elencoClienti(),
     db.select().from(overrideApplicabilita).where(eq(overrideApplicabilita.attoId, atto.id)),
@@ -93,7 +95,11 @@ export async function clientiSoggetti(atto: {
   const perCalcolo = { ...atto, settori: atto.settori.map((s) => s.id) };
   return clienti
     .map((cliente) => ({ cliente, valutazione: valuta(perCalcolo, cliente, perCliente.get(cliente.id)) }))
-    .filter((r) => r.valutazione.effettiva !== "non_applicabile");
+    .filter(
+      (r) =>
+        r.valutazione.effettiva !== "non_applicabile" ||
+        (opzioni.conEsclusiAMano === true && r.valutazione.override !== null),
+    );
 }
 
 // Normative di ogni Cliente (Atti abrogati e non rilevanti esclusi), per il drawer dei Clienti.
@@ -153,8 +159,13 @@ export async function normativePerCliente(
 
 // Quanti Clienti tocca ciascun Atto (esito effettivo, Override compresi): serve
 // a ordinare l'Avviso di conferma. Gli Atti non calcolabili valgono zero.
-export async function impattoPerAtto(attoIds: readonly number[]): Promise<Map<number, ImpattoClienti>> {
-  const impatto = new Map<number, ImpattoClienti>();
+export type ImpattoConClienti = ImpattoClienti & {
+  // I Clienti toccati (applicabile o da verificare), per ragione sociale.
+  clienti: { id: number; ragioneSociale: string }[];
+};
+
+export async function impattoPerAtto(attoIds: readonly number[]): Promise<Map<number, ImpattoConClienti>> {
+  const impatto = new Map<number, ImpattoConClienti>();
   if (attoIds.length === 0) return impatto;
   const ids = [...attoIds];
   const [clienti, atti, settoriAtti, override] = await Promise.all([
@@ -170,7 +181,7 @@ export async function impattoPerAtto(attoIds: readonly number[]): Promise<Map<nu
   const overridePerCoppia = new Map(override.map((o) => [`${o.clienteId}:${o.attoId}`, o]));
 
   for (const a of atti) {
-    const conteggio: ImpattoClienti = { applicabili: 0, daVerificare: 0 };
+    const conteggio: ImpattoConClienti = { applicabili: 0, daVerificare: 0, clienti: [] };
     impatto.set(a.id, conteggio);
     if (!attoCalcolabile(a)) continue;
     for (const cliente of clienti) {
@@ -181,6 +192,8 @@ export async function impattoPerAtto(attoIds: readonly number[]): Promise<Map<nu
       );
       if (effettiva === "applicabile") conteggio.applicabili++;
       else if (effettiva === "da_verificare") conteggio.daVerificare++;
+      else continue;
+      conteggio.clienti.push({ id: cliente.id, ragioneSociale: cliente.ragioneSociale });
     }
   }
   return impatto;

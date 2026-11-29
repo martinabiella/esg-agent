@@ -78,6 +78,13 @@
       "when": 1795899906598,
       "tag": "0010_chiave_identificativo",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1795909284309,
+      "tag": "0011_slow_thunderbolt",
+      "breakpoints": true
     }
   ]
 }

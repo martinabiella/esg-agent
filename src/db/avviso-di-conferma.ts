@@ -19,7 +19,7 @@ export function queryAttiDaConfermare() {
     AND NOT EXISTS (SELECT 1 FROM ${attoSettore} WHERE ${attoSettore.attoId} = ${attoNormativo.id})`;
   return db
     .select({
-      attoId: attoNormativo.id,
+      id: attoNormativo.id,
       titolo: attoNormativo.titolo,
       aggiornatoIl: attoNormativo.aggiornatoIl,
       contenutiGenerati: contenutiGenerati.as("contenuti_generati"),
@@ -34,7 +34,7 @@ export function queryAttiDaConfermare() {
     );
 }
 
-async function righeAvviso(): Promise<RigheAvviso> {
+export async function righeAvviso(): Promise<RigheAvviso> {
   const recenti = limiteNotizieAvviso(new Date());
   const [attiDaConfermare, cambi, notizieSuAtti, notizieSenzaAtto] = await Promise.all([
     queryAttiDaConfermare(),
@@ -76,7 +76,7 @@ async function righeAvviso(): Promise<RigheAvviso> {
       .orderBy(asc(notizia.id)),
   ]);
   return {
-    attiDaConfermare: attiDaConfermare.map((a) => ({ ...a, aggiornatoIl: a.aggiornatoIl.toISOString() })),
+    attiDaConfermare: attiDaConfermare.map(({ id, ...a }) => ({ ...a, attoId: id, aggiornatoIl: a.aggiornatoIl.toISOString() })),
     cambiDiStato: cambi,
     notizieSuAtti: notizieSuAtti.map((n) => ({ ...n, notiziaCreataIl: n.notiziaCreataIl.toISOString() })),
     notizieSenzaAtto,

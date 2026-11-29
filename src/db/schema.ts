@@ -142,6 +142,8 @@ export const statoStorico = pgTable(
     provenienza: provenienza("provenienza").notNull().default("persona"),
     // Quando una persona ha visto il cambio dell'agente (Avviso di conferma): null = non visto.
     vistoIl: timestamp("visto_il"),
+    // Quando l'agente ha registrato il cambio, distinto dalla data normativa.
+    rilevatoIl: timestamp("rilevato_il").notNull().defaultNow(),
   },
   (t) => [
     uniqueIndex("stato_storico_agente_atto_stato_data_idx")
@@ -272,6 +274,11 @@ export const notiziaAtto = pgTable(
   },
   (t) => [primaryKey({ columns: [t.notiziaId, t.attoId] })],
 );
+
+export const visitaPanoramica = pgTable("visita_panoramica", {
+  utenteId: text("utente_id").primaryKey(),
+  ultimaVisitaIl: timestamp("ultima_visita_il").notNull(),
+});
 
 // ---- Log delle Ricerche dell'agente (nessuna UI) ----
 
