@@ -3,15 +3,12 @@ import { io } from "next/cache";
 import { panoramica } from "@/db/panoramica";
 import { ultimaVisitaPanoramica } from "@/db/visita-panoramica";
 import { ultimaEsecuzione } from "@/db/ricerche";
-import { esitoEsecuzione } from "@/lib/esecuzione";
 import { cn } from "@/lib/utils";
 import {
-  dataEsteso,
   etichettaPeriodo,
   intervalloPeriodo,
   partiTitolo,
   periodoDaParams,
-  prossimaEsecuzione,
   sottotitoloPanoramica,
   type Periodo,
 } from "@/lib/panoramica";
@@ -20,7 +17,8 @@ import { utenteRichiesto } from "@/lib/auth";
 import { CardAtto } from "./card-atto";
 import { InArrivo, PossibiliNuoveNormative } from "./colonna-laterale";
 import { BarraRicerca, RisultatiRicerca } from "./ricerca";
-import { RiquadroAgente, type RiepilogoAgente } from "./riquadro-agente";
+import { riepilogoAgente } from "./riepilogo-agente";
+import { RiquadroAgente } from "./riquadro-agente";
 import { RegistraVisita } from "./registra-visita";
 
 type Params = Record<string, string | string[] | undefined>;
@@ -81,13 +79,7 @@ export async function Panoramica({ searchParams }: { searchParams: Promise<Param
   const intervallo = intervalloPeriodo(periodo, adesso, ultimaVisita);
   const titolo = partiTitolo(dati.card.length, dati.clientiToccati);
 
-  const riepilogo: RiepilogoAgente | null = ultima && {
-    esito: esitoEsecuzione(ultima, adesso),
-    notizie: ultima.ricerche.reduce((n, r) => n + r.notizieCreate, 0),
-    attiNuovi: ultima.ricerche.reduce((n, r) => n + r.attiCreati, 0),
-    fonti: ultima.ricerche.map((r) => r.esito === "completata"),
-    prossima: dataEsteso(prossimaEsecuzione(adesso)),
-  };
+  const riepilogo = riepilogoAgente(ultima, adesso);
 
   return (
     <div className="-mx-6 -mt-6">

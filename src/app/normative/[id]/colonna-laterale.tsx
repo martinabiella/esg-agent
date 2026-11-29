@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Newspaper } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { IconaSettore } from "@/app/settori/icona-settore";
 import { etichettaProvenienza, etichettaStato } from "@/lib/etichette";
 import { dataCompleta } from "@/lib/panoramica";
 import type { PercorsoStato } from "@/lib/percorso-stato";
@@ -67,7 +68,8 @@ export function SettoriETemi({
         <ul className="mt-2 flex flex-wrap gap-2">
           {settori.map((s) => (
             <li key={s.id}>
-              <Link href={`/settori/${s.id}`} className="rounded-full bg-cielo px-3 py-1 text-sm font-bold text-primary hover:underline">
+              <Link href={`/settori/${s.id}`} className="inline-flex items-center gap-1.5 rounded-full bg-cielo px-3 py-1 text-sm font-bold text-primary hover:underline">
+                <IconaSettore nome={s.nome} className="size-3.5" />
                 {s.nome}
               </Link>
             </li>

@@ -6,6 +6,9 @@ import { useSearchParams } from "next/navigation";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Plus } from "lucide-react";
+import { IntestazioneElenco } from "@/app/elenco/intestazione-elenco";
+import { IconaSettore } from "@/app/settori/icona-settore";
 import {
   Drawer,
   DrawerContent,
@@ -82,7 +85,8 @@ function Settori({ cliente }: { cliente: ClienteConSettori }) {
     <ul className="flex flex-wrap gap-1" aria-label={`Settori di ${cliente.ragioneSociale}`}>
       {cliente.settori.map((settore) => (
         <li key={settore.id}>
-          <Badge variant="outline" render={<Link href={`/settori/${settore.id}`} />}>
+          <Badge variant="outline" className="gap-1 border-primary/40 text-primary" render={<Link href={`/settori/${settore.id}`} />}>
+            <IconaSettore nome={settore.nome} className="size-3" />
             {settore.nome}
           </Badge>
         </li>
@@ -156,10 +160,19 @@ export function TabellaClienti({
   clienti,
   normative,
   settori,
+  sottotitolo,
+  ricerca,
+  filtri,
+  filtrati,
 }: {
   clienti: ClienteConSettori[];
   normative: Record<number, NormaDelCliente[]>;
   settori: { id: number; nome: string }[];
+  sottotitolo: string;
+  ricerca: { valore: string | null; segnaposto: string; nascosti: Record<string, string> };
+  // I filtri (tendina del Settore, chip) già disegnati dal server.
+  filtri: ReactNode;
+  filtrati: boolean;
 }) {
   const idCollegato = idIntero(useSearchParams().get("cliente"));
   const [vistaLocale, setVista] = useState<Vista | null>(null);
@@ -205,90 +218,111 @@ export function TabellaClienti({
 
   return (
     <>
-      <div className="mt-4 flex items-center justify-between gap-4">
-        <div className="flex-1">
-          {esito === "eliminato" && !aperto && (
-            <Alert role="status" className="border-green-600 text-green-700">
-              <AlertDescription>{MESSAGGI.eliminato}</AlertDescription>
-            </Alert>
-          )}
-        </div>
-        <Button
-          onClick={() => {
-            setEsito(null);
-            mostra({ tipo: "nuovo" });
-          }}
-        >
-          Nuovo Cliente
-        </Button>
-      </div>
-      <div className="mt-4 rounded-lg border">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Ragione sociale</TableHead>
-              <TableHead>Attività specifica</TableHead>
-              <TableHead>Settori</TableHead>
-              <TableHead className="text-right">Dipendenti</TableHead>
-              <TableHead className="text-right">Fatturato</TableHead>
-              <TableHead className="text-right">Anno</TableHead>
-              <TableHead>Localizzazione</TableHead>
-              <TableHead>Note</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {clienti.length === 0 && (
+      <IntestazioneElenco
+        titolo="Clienti"
+        sottotitolo={sottotitolo}
+        ricerca={ricerca}
+        azione={
+          <Button
+            className="h-10 rounded-full px-5"
+            onClick={() => {
+              setEsito(null);
+              mostra({ tipo: "nuovo" });
+            }}
+          >
+            <Plus aria-hidden className="size-4" />
+            Nuovo Cliente
+          </Button>
+        }
+      />
+      <div className="mx-auto max-w-7xl py-6">
+        {esito === "eliminato" && !aperto && (
+          <Alert role="status" className="mb-4 border-green-600 text-green-700">
+            <AlertDescription>{MESSAGGI.eliminato}</AlertDescription>
+          </Alert>
+        )}
+        {filtri}
+        <div className="mt-4 overflow-hidden rounded-2xl border">
+          <Table>
+            <TableHeader className="bg-muted/50">
               <TableRow>
-                <TableCell colSpan={8} className="text-muted-foreground">
-                  Nessun Cliente presente.
-                </TableCell>
+                <TableHead className="h-11 w-[30%] font-bold">Cliente</TableHead>
+                <TableHead className="h-11 font-bold">Settori</TableHead>
+                <TableHead className="h-11 font-bold">Dimensioni</TableHead>
+                <TableHead className="hidden h-11 font-bold lg:table-cell">Paesi</TableHead>
+                <TableHead className="h-11 font-bold">Normative</TableHead>
               </TableRow>
-            )}
-            {clienti.map((cliente) => (
-              <TableRow
-                key={cliente.id}
-                className="cursor-pointer align-top"
-                onClick={() => apri(cliente)}
-              >
-                <TableCell className="font-medium">
-                  <button
-                    type="button"
-                    className="text-left hover:underline"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      apri(cliente);
-                    }}
+            </TableHeader>
+            <TableBody>
+              {clienti.length === 0 && (
+                <TableRow>
+                  <TableCell colSpan={5} className="py-10 text-center text-muted-foreground">
+                    {filtrati ? "Nessun Cliente corrisponde ai filtri scelti." : "Nessun Cliente presente."}
+                  </TableCell>
+                </TableRow>
+              )}
+              {clienti.map((cliente) => {
+                const norme = normative[cliente.id] ?? [];
+                const applicabili = norme.filter((n) => n.valutazione.effettiva === "applicabile").length;
+                const daVerificare = norme.filter((n) => n.valutazione.effettiva === "da_verificare").length;
+                return (
+                  <TableRow
+                    key={cliente.id}
+                    className="cursor-pointer align-top hover:bg-muted/40"
+                    onClick={() => apri(cliente)}
                   >
-                    {cliente.ragioneSociale}
-                  </button>
-                </TableCell>
-                <TableCell className="whitespace-normal text-muted-foreground">
-                  {cliente.attivitaSpecifica}
-                </TableCell>
-                <TableCell onClick={(e) => e.stopPropagation()}>
-                  <Settori cliente={cliente} />
-                </TableCell>
-                <TableCell className="text-right tabular-nums">
-                  {cliente.dipendenti === null ? "—" : cliente.dipendenti.toLocaleString("it-IT")}
-                </TableCell>
-                <TableCell className="text-right tabular-nums">
-                  {cliente.fatturato === null ? "—" : formattaFatturato(cliente.fatturato)}
-                </TableCell>
-                <TableCell className="text-right tabular-nums">
-                  {cliente.annoRiferimento ?? "—"}
-                </TableCell>
-                <TableCell className="whitespace-normal">
-                  {(cliente.paesi?.length ?? 0) > 0
-                    ? cliente.paesi?.map((codice) => nomePaese(codice) ?? codice).join(", ")
-                    : "—"}
-                </TableCell>
-                <TableCell className="max-w-xs whitespace-normal text-muted-foreground">
-                  {cliente.note?.trim() || "—"}
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
+                    <TableCell className="py-4 whitespace-normal">
+                      <button
+                        type="button"
+                        className="font-serif-titolo text-left text-lg leading-snug font-bold text-primary hover:underline"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          apri(cliente);
+                        }}
+                      >
+                        {cliente.ragioneSociale}
+                      </button>
+                      <p className="mt-1 line-clamp-2 text-sm text-muted-foreground" title={cliente.attivitaSpecifica}>
+                        {cliente.attivitaSpecifica}
+                      </p>
+                    </TableCell>
+                    <TableCell className="py-4" onClick={(e) => e.stopPropagation()}>
+                      <Settori cliente={cliente} />
+                    </TableCell>
+                    <TableCell className="py-4 text-sm tabular-nums">
+                      <p>{cliente.dipendenti === null ? "—" : `${cliente.dipendenti.toLocaleString("it-IT")} dipendenti`}</p>
+                      <p className="text-muted-foreground">
+                        {cliente.fatturato === null ? "—" : formattaFatturato(cliente.fatturato)}
+                        {cliente.annoRiferimento !== null && ` · ${cliente.annoRiferimento}`}
+                      </p>
+                    </TableCell>
+                    <TableCell className="hidden py-4 text-sm whitespace-normal lg:table-cell">
+                      {(cliente.paesi?.length ?? 0) > 0
+                        ? cliente.paesi?.map((codice) => nomePaese(codice) ?? codice).join(", ")
+                        : "—"}
+                    </TableCell>
+                    <TableCell className="py-4 text-sm">
+                      {applicabili + daVerificare === 0 ? (
+                        <span className="text-muted-foreground">Nessuna</span>
+                      ) : (
+                        <>
+                          {applicabili > 0 && (
+                            <span className="block font-semibold text-primary">
+                              {applicabili} {applicabili === 1 ? "applicabile" : "applicabili"}
+                            </span>
+                          )}
+                          {daVerificare > 0 && (
+                            <span className="block font-semibold text-arancio-testo">{daVerificare} da verificare</span>
+                          )}
+                        </>
+                      )}
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+        </div>
       </div>
 
       <Drawer

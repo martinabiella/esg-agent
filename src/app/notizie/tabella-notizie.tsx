@@ -23,7 +23,10 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import type { NotiziaConAtti, NotiziaElenco } from "@/db/notizie";
+import { Badge } from "@/components/ui/badge";
+import { ThOrdinabile } from "@/app/elenco/th-ordinabile";
+import type { RigaNotizia } from "@/db/lista-notizie";
+import type { NotiziaConAtti } from "@/db/notizie";
 import { etichettaStato } from "@/lib/etichette";
 import type { ValoriNotizia } from "@/lib/notizia";
 import { aggiornaNotiziaAzione, creaNotiziaAzione, type EsitoOperazione } from "./azioni";
@@ -56,8 +59,8 @@ function valoriDi(n: NotiziaConAtti): ValoriNotizia {
   };
 }
 
-// L'elenco e il dettaglio sono nell'URL (?notizia=<id>); il modulo di modifica e
-// quello di creazione sono stato locale del drawer.
+// L'elenco, il dettaglio (?notizia=<id>) e la creazione (?nuova=1) stanno nell'indirizzo;
+// solo il passaggio da dettaglio a modifica è stato locale del drawer.
 type Modalita = "dettaglio" | "modifica" | "nuovo";
 
 function dataIt(data: string | null) {
@@ -127,30 +130,37 @@ function DettaglioNotizia({ notizia }: { notizia: NotiziaConAtti }) {
 }
 
 export function TabellaNotizie({
-  notizie,
+  righe,
   notiziaAperta,
+  nuovaAperta,
   atti,
+  hrefElenco,
+  ordine,
+  hrefOrdine,
+  filtriAttivi,
+  piede,
 }: {
-  notizie: NotiziaElenco[];
+  righe: RigaNotizia[];
   notiziaAperta: NotiziaConAtti | null;
+  nuovaAperta: boolean;
   atti: { id: number; titolo: string; stato: keyof typeof etichettaStato }[];
+  // L'elenco con i filtri attuali, senza ?notizia e ?nuova: si torna qui chiudendo il drawer.
+  hrefElenco: string;
+  ordine: { colonna: "data" | "titolo"; discendente: boolean };
+  hrefOrdine: { data: string; titolo: string };
+  filtriAttivi: boolean;
+  // La paginazione, già disegnata dal server.
+  piede: React.ReactNode;
 }) {
   const router = useRouter();
-  const [modalita, setModalita] = useState<Modalita>("dettaglio");
+  const [modalita, setModalita] = useState<"dettaglio" | "modifica">("dettaglio");
   const [esito, setEsito] = useState<EsitoOperazione | null>(null);
   const vociAtti: Voce[] = atti.map((a) => ({
     value: String(a.id),
     label: `${a.titolo} (${etichettaStato[a.stato]})`,
   }));
-  // "nuovo" vale solo finché nessuna Notizia è aperta nell'URL: dopo la
-  // creazione l'URL passa alla nuova Notizia e il drawer mostra il suo dettaglio.
-  const vista: Modalita | null = notiziaAperta
-    ? modalita === "modifica"
-      ? "modifica"
-      : "dettaglio"
-    : modalita === "nuovo"
-      ? "nuovo"
-      : null;
+  const conNotizia = (id: number) => `${hrefElenco}${hrefElenco.includes("?") ? "&" : "?"}notizia=${id}`;
+  const vista: Modalita | null = notiziaAperta ? modalita : nuovaAperta ? "nuovo" : null;
   const precedenteId = useRef<number | null>(notiziaAperta?.id ?? null);
 
   useEffect(() => {
@@ -168,67 +178,55 @@ export function TabellaNotizie({
   function apri(id: number) {
     setEsito(null);
     setModalita("dettaglio");
-    router.push(`/notizie?notizia=${id}`, { scroll: false });
+    router.push(conNotizia(id), { scroll: false });
   }
 
   function chiudi() {
     setModalita("dettaglio");
-    router.replace("/notizie", { scroll: false });
+    router.replace(hrefElenco, { scroll: false });
   }
 
   const dopoSalvataggio = useCallback(
     (id: number, e: EsitoOperazione) => {
       setEsito(e);
       setModalita("dettaglio");
-      if (e === "creata") router.push(`/notizie?notizia=${id}`, { scroll: false });
+      if (e === "creata") router.push(conNotizia(id), { scroll: false });
     },
-    [router],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [router, hrefElenco],
   );
 
   const dopoEliminazione = useCallback(() => {
     setEsito("eliminata");
     setModalita("dettaglio");
-    router.replace("/notizie", { scroll: false });
-  }, [router]);
+    router.replace(hrefElenco, { scroll: false });
+  }, [router, hrefElenco]);
 
   return (
     <>
-      <div className="mt-4 flex items-center justify-between gap-4">
-        <div className="flex-1">
-          {esito === "eliminata" && vista === null && (
-            <Alert role="status" className="border-green-600 text-green-700">
-              <AlertDescription>{MESSAGGI.eliminata}</AlertDescription>
-            </Alert>
-          )}
-        </div>
-        <Button
-          onClick={() => {
-            setEsito(null);
-            setModalita("nuovo");
-            if (notiziaAperta) router.replace("/notizie", { scroll: false });
-          }}
-        >
-          Nuova Notizia
-        </Button>
-      </div>
-      <div className="mt-4 rounded-lg border">
+      {esito === "eliminata" && vista === null && (
+        <Alert role="status" className="mb-4 border-green-600 text-green-700">
+          <AlertDescription>{MESSAGGI.eliminata}</AlertDescription>
+        </Alert>
+      )}
+      <div className="overflow-hidden rounded-2xl border">
         <Table>
-          <TableHeader>
+          <TableHeader className="bg-muted/50">
             <TableRow>
-              <TableHead>Titolo</TableHead>
-              <TableHead>Pubblicata da</TableHead>
-              <TableHead>Data</TableHead>
+              <ThOrdinabile etichetta="Titolo" href={hrefOrdine.titolo} ordinata={ordine.colonna === "titolo"} discendente={ordine.discendente} className="h-11 w-[55%]" />
+              <TableHead className="h-11 font-bold">Atti collegati</TableHead>
+              <ThOrdinabile etichetta="Data" href={hrefOrdine.data} ordinata={ordine.colonna === "data"} discendente={ordine.discendente} className="h-11" />
             </TableRow>
           </TableHeader>
           <TableBody>
-            {notizie.length === 0 && (
+            {righe.length === 0 && (
               <TableRow>
-                <TableCell colSpan={3} className="text-muted-foreground">
-                  Nessuna Notizia presente.
+                <TableCell colSpan={3} className="py-10 text-center text-muted-foreground">
+                  {filtriAttivi ? "Nessuna Notizia corrisponde ai filtri scelti." : "Nessuna Notizia presente."}
                 </TableCell>
               </TableRow>
             )}
-            {notizie.map((notizia) => (
+            {righe.map((notizia) => (
               <TableRow
                 key={notizia.id}
                 data-notizia-row={notizia.id}
@@ -236,7 +234,7 @@ export function TabellaNotizie({
                 role="button"
                 aria-controls="notizia-drawer"
                 aria-expanded={notiziaAperta?.id === notizia.id}
-                className="cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                className="cursor-pointer align-top hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
                 onClick={() => apri(notizia.id)}
                 onKeyDown={(event) => {
                   if (event.key === "Enter" || event.key === " ") {
@@ -245,14 +243,46 @@ export function TabellaNotizie({
                   }
                 }}
               >
-                <TableCell className="font-medium">{notizia.titolo}</TableCell>
-                <TableCell>{notizia.fonte}</TableCell>
-                <TableCell className="whitespace-nowrap">{dataIt(notizia.data)}</TableCell>
+                <TableCell className="py-4 whitespace-normal">
+                  <p className="font-serif-titolo line-clamp-2 text-lg leading-snug font-bold text-primary" title={notizia.titolo}>
+                    {notizia.titolo}
+                  </p>
+                  <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
+                    <span>{notizia.fonte}</span>
+                    {notizia.daControllare ? (
+                      <Badge variant="secondary" className="bg-pesca text-[10px] tracking-wide text-arancio-testo uppercase">
+                        Da controllare
+                      </Badge>
+                    ) : (
+                      notizia.segnalaNovita && (
+                        <Badge variant="outline" className="border-dashed border-primary text-[10px] tracking-wide text-primary uppercase">
+                          Segnala una novità
+                        </Badge>
+                      )
+                    )}
+                  </p>
+                </TableCell>
+                <TableCell className="py-4 whitespace-normal">
+                  {notizia.atti.length === 0 ? (
+                    <span className="text-sm text-muted-foreground">Nessuno</span>
+                  ) : (
+                    <p className="text-sm">
+                      <span className="line-clamp-2" title={notizia.atti.map((a) => a.titolo).join("\n")}>
+                        {notizia.atti[0].titolo}
+                      </span>
+                      {notizia.atti.length > 1 && (
+                        <span className="block font-semibold text-primary">e altri {notizia.atti.length - 1}</span>
+                      )}
+                    </p>
+                  )}
+                </TableCell>
+                <TableCell className="py-4 whitespace-nowrap">{dataIt(notizia.data)}</TableCell>
               </TableRow>
             ))}
           </TableBody>
         </Table>
       </div>
+      {piede}
 
       <Drawer
         open={vista !== null}
