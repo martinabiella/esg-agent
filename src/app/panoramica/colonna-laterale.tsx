@@ -16,7 +16,7 @@ export function PossibiliNuoveNormative({ notizie }: { notizie: NotiziaNuovaNorm
       <ul className="mt-4 flex flex-col gap-3">
         {notizie.map((n) => (
           <li key={n.id} className="rounded-2xl bg-card p-4">
-            <Link href={`/notizie?notizia=${n.id}`} className="font-semibold leading-snug hover:underline">
+            <Link href={`/notizie?notizia=${n.id}`} className="font-semibold leading-snug hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
               {n.titolo}
             </Link>
             <p className="mt-1 text-xs text-muted-foreground">
@@ -48,7 +48,7 @@ export function InArrivo({ atti }: { atti: AttoInArrivo[] }) {
       <ul className="mt-4 divide-y divide-foreground/15">
         {atti.map((a) => (
           <li key={a.id} className="flex flex-col gap-2 py-3 first:pt-0 last:pb-0">
-            <Link href={`/normative/${a.id}`} className="font-serif-titolo font-bold leading-snug text-primary hover:underline">
+            <Link href={`/normative/${a.id}`} className="font-serif-titolo font-bold leading-snug text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
               {a.titolo}
             </Link>
             <div className="flex items-center gap-3 text-sm">

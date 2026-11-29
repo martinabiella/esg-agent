@@ -42,9 +42,11 @@ export type Panoramica = {
 const inizioGiorno = (d: string) => new Date(`${d}T00:00:00.000Z`);
 const fineGiorno = (d: string) => new Date(`${d}T23:59:59.999Z`);
 
-async function righeNovita(periodo: Periodo, adesso: Date): Promise<RigheNovita> {
-  const { da, a } = intervalloPeriodo(periodo, adesso);
-  const recenti = limiteNotizieAvviso(adesso);
+async function righeNovita(periodo: Periodo, adesso: Date, ultimaVisita: Date | null): Promise<RigheNovita> {
+  const { da, a } = intervalloPeriodo(periodo, adesso, ultimaVisita);
+  const daMomento = periodo === "visita" ? ultimaVisita ?? limiteNotizieAvviso(adesso) : inizioGiorno(da);
+  const fineMomento = periodo === "visita" ? adesso : fineGiorno(a);
+  const recenti = new Date(Math.max(limiteNotizieAvviso(adesso).getTime(), daMomento.getTime()));
   const [nuoviAtti, cambiDiStato, notizie] = await Promise.all([
     db
       .select({
@@ -56,8 +58,8 @@ async function righeNovita(periodo: Periodo, adesso: Date): Promise<RigheNovita>
       .from(attoNormativo)
       .where(
         and(
-          gte(attoNormativo.creatoIl, inizioGiorno(da)),
-          lte(attoNormativo.creatoIl, fineGiorno(a)),
+          gte(attoNormativo.creatoIl, daMomento),
+          lte(attoNormativo.creatoIl, fineMomento),
           eq(attoNormativo.nonRilevante, false),
         ),
       ),
@@ -75,8 +77,8 @@ async function righeNovita(periodo: Periodo, adesso: Date): Promise<RigheNovita>
       .where(
         and(
           eq(statoStorico.provenienza, "agente"),
-          gte(statoStorico.data, da),
-          lte(statoStorico.data, a),
+          gte(statoStorico.rilevatoIl, daMomento),
+          lte(statoStorico.rilevatoIl, adesso),
           eq(attoNormativo.nonRilevante, false),
         ),
       ),
@@ -96,8 +98,8 @@ async function righeNovita(periodo: Periodo, adesso: Date): Promise<RigheNovita>
       .innerJoin(attoNormativo, eq(attoNormativo.id, notiziaAtto.attoId))
       .where(
         and(
-          gte(notizia.creatoIl, inizioGiorno(da)),
-          lte(notizia.creatoIl, fineGiorno(a)),
+          gte(notizia.creatoIl, daMomento),
+          lte(notizia.creatoIl, fineMomento),
           eq(attoNormativo.nonRilevante, false),
         ),
       ),
@@ -125,9 +127,9 @@ async function righeNovita(periodo: Periodo, adesso: Date): Promise<RigheNovita>
 
 // Il contenuto della home: le Novità del periodo e tutto ciò che è ancora da controllare
 // (Avviso di conferma), una card per Atto, più le Notizie su norme non ancora nel catalogo.
-export async function panoramica(periodo: Periodo, adesso: Date = new Date()): Promise<Panoramica> {
+export async function panoramica(periodo: Periodo, adesso: Date = new Date(), ultimaVisita: Date | null = null): Promise<Panoramica> {
   const [novita, righe, elencoTemi, inArrivo] = await Promise.all([
-    righeNovita(periodo, adesso),
+    righeNovita(periodo, adesso, ultimaVisita),
     righeAvviso(),
     db.select().from(tema),
     db

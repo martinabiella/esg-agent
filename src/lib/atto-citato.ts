@@ -29,8 +29,32 @@ export type EsitoAttoCitato =
   // Più Atti possibili: nessun collegamento.
   | { esito: "ambiguo" };
 
-export function chiaveIdentificativo(identificativo: string): string {
+// Prefissi di leggi, decreti-legge e decreti legislativi: numero e anno sono
+// progressivi nell'anno per tutti e tre, quindi «D.L. 177/2026» e «177/2026»
+// sono lo stesso Atto. Non si tolgono «D.P.R.» (serie di numeri a parte),
+// «A.C.» e «A.S.» (Camera e Senato numerano per conto loro) né «Direttiva» e
+// «Regolamento» (stesso numero UE, Atti diversi). Dopo il prefisso si ignora
+// un eventuale «n.».
+const PREFISSO_ITALIANO =
+  /^(?:DECRETO-*LEGISLATIVO|DECRETO-*LEGGE|LEGGE|D\.?LGS\.?|D\.?L\.?|L\.?)(?:N(?:R|UMERO)?\.?)?(?=[0-9])/;
+// Solo i numeri COM hanno queste varianti. Vedi anche la funzione SQL omonima.
+const PROPOSTA_COM = /^COM\([0-9]{4}\)[0-9]+/;
+const SUFFISSO_PROPOSTA = /(?:FINAL|DEFINITIVO|DEF\.?)$/;
+
+// Grafia esatta: solo spazi e maiuscole, come l'indice del DB.
+function chiaveEsatta(identificativo: string): string {
   return identificativo.replace(/\s+/g, "").toUpperCase();
+}
+
+// Stesse regole dell'indice univoco in Postgres, all'interno di una Giurisdizione.
+export function chiaveIdentificativo(identificativo: string, giurisdizione: GiurisdizioneAtto): string {
+  const esatta = chiaveEsatta(identificativo);
+  if (giurisdizione === "italia") return esatta.replace(PREFISSO_ITALIANO, "");
+  return PROPOSTA_COM.test(esatta) ? esatta.replace(SUFFISSO_PROPOSTA, "") : esatta;
+}
+
+export function chiaveAtto(identificativo: string, giurisdizione: GiurisdizioneAtto): string {
+  return `${giurisdizione}:${chiaveIdentificativo(identificativo, giurisdizione)}`;
 }
 
 // Solo lettere e cifre, minuscole e senza accenti: spazi e punteggiatura non
@@ -60,9 +84,19 @@ function esitoPer(trovati: readonly AttoCatalogo[]): EsitoAttoCitato {
 export function trovaAttoCitato(citato: AttoCitato, atti: readonly AttoCatalogo[]): EsitoAttoCitato {
   const identificativo = citato.identificativoUfficiale?.trim();
   if (identificativo) {
-    const chiave = chiaveIdentificativo(identificativo);
-    const trovati = atti.filter(
-      (a) => a.identificativoUfficiale !== null && chiaveIdentificativo(a.identificativoUfficiale) === chiave,
+    // Prima la grafia esatta: un Atto del catalogo scritto come la citazione
+    // vince sempre, anche se un altro ha la stessa chiave allargata.
+    const esatta = chiaveEsatta(identificativo);
+    const giurisdizione = citato.giurisdizione ?? (PREFISSO_ITALIANO.test(esatta) ? "italia" : PROPOSTA_COM.test(esatta) ? "ue" : null);
+    const compatibili = atti.filter((a) => giurisdizione === null || giurisdizione === a.giurisdizione);
+    const identici = compatibili.filter(
+      (a) => a.identificativoUfficiale !== null && chiaveEsatta(a.identificativoUfficiale) === esatta,
+    );
+    if (identici.length > 0) return esitoPer(identici);
+
+    const trovati = compatibili.filter(
+      (a) => giurisdizione !== null && a.identificativoUfficiale !== null &&
+        chiaveIdentificativo(a.identificativoUfficiale, giurisdizione) === chiaveIdentificativo(identificativo, giurisdizione),
     );
     if (trovati.length > 0) return esitoPer(trovati);
   }

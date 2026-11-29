@@ -4,7 +4,7 @@
 // Vocabolario: vedi GLOSSARY.md
 
 import { type CriteriSoglie, validaAtto } from "./atto";
-import { type AttoCatalogo, chiaveIdentificativo, chiaveTitoloAtto, trovaAttoCitato } from "./atto-citato";
+import { type AttoCatalogo, chiaveAtto, chiaveTitoloAtto, trovaAttoCitato } from "./atto-citato";
 import { componiSummaryAgente } from "./avviso-agente";
 import type { AttoCandidato } from "./output-ricerca";
 import type { GiurisdizioneAtto, TipoAtto } from "./tipi-atto";
@@ -77,7 +77,7 @@ export function decidiAttiNuovi(
     const identificativo = c.identificativoUfficiale?.trim();
     if (!identificativo) return scarta("senza identificativo ufficiale");
 
-    const chiave = chiaveIdentificativo(identificativo);
+    const chiave = chiaveAtto(identificativo, c.giurisdizione);
     // Un identificativo già deciso (Atto da creare, o già in catalogo) non si
     // riprova; uno scartato sì: un secondo candidato può essere valido.
     if (visti.has(chiave)) return;

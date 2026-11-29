@@ -124,8 +124,8 @@ async function completaRicerca(
         AND EXISTS (SELECT 1 FROM ricerca_bloccata)
         AND c.data > COALESCE((SELECT max(s.data) FROM stato_storico s WHERE s.atto_id = c.atto_id), '-infinity'::date)
     ), storico_nuovo AS (
-      INSERT INTO stato_storico (atto_id, stato, data, provenienza)
-      SELECT atto_id, stato, data, 'agente'::provenienza FROM cambi_validi
+      INSERT INTO stato_storico (atto_id, stato, data, provenienza, rilevato_il)
+      SELECT atto_id, stato, data, 'agente'::provenienza, now() FROM cambi_validi
       ON CONFLICT (atto_id, stato, data) WHERE provenienza = 'agente' DO NOTHING
       RETURNING atto_id, stato, data
     ), stato_aggiornato AS (
@@ -152,12 +152,12 @@ async function completaRicerca(
         'agente'::provenienza, r.fonte_id, now()
       FROM dati_atti a CROSS JOIN ricerca_bloccata r
       ON CONFLICT DO NOTHING
-      RETURNING id, identificativo_ufficiale
+      RETURNING id, identificativo_ufficiale, giurisdizione
     ), temi_nuovi AS (
       INSERT INTO tema (nome)
       SELECT DISTINCT ON (lower(x.nome)) x.nome
       FROM atti_nuovi an
-      JOIN dati_atti a ON a.identificativo = an.identificativo_ufficiale
+      JOIN dati_atti a ON a.giurisdizione = an.giurisdizione AND a.identificativo = an.identificativo_ufficiale
       CROSS JOIN LATERAL unnest(a.temi) AS x(nome)
       ON CONFLICT DO NOTHING
       RETURNING id, nome
@@ -165,7 +165,7 @@ async function completaRicerca(
       INSERT INTO atto_settore (atto_id, settore_id)
       SELECT an.id, s.id
       FROM atti_nuovi an
-      JOIN dati_atti a ON a.identificativo = an.identificativo_ufficiale
+      JOIN dati_atti a ON a.giurisdizione = an.giurisdizione AND a.identificativo = an.identificativo_ufficiale
       CROSS JOIN LATERAL unnest(a.settori) AS x(settore_id)
       JOIN settore s ON s.id = x.settore_id
       ON CONFLICT DO NOTHING
@@ -173,7 +173,7 @@ async function completaRicerca(
       INSERT INTO atto_tema (atto_id, tema_id)
       SELECT DISTINCT an.id, t.id
       FROM atti_nuovi an
-      JOIN dati_atti a ON a.identificativo = an.identificativo_ufficiale
+      JOIN dati_atti a ON a.giurisdizione = an.giurisdizione AND a.identificativo = an.identificativo_ufficiale
       CROSS JOIN LATERAL unnest(a.temi) AS x(nome)
       JOIN (SELECT id, nome FROM tema UNION ALL SELECT id, nome FROM temi_nuovi) t
         ON lower(t.nome) = lower(x.nome)
@@ -203,12 +203,13 @@ async function completaRicerca(
       SELECT nuove.id, atto.id
       FROM nuove
       JOIN dati ON dati.url = nuove.url
-      CROSS JOIN LATERAL unnest(dati.atti_nuovi) AS citato(identificativo)
+      CROSS JOIN LATERAL unnest(dati.atti_nuovi) AS citato(chiave)
       JOIN (
-        SELECT id, identificativo_ufficiale, non_rilevante FROM atto_normativo
+        SELECT id, identificativo_ufficiale, giurisdizione, non_rilevante FROM atto_normativo
         UNION ALL
-        SELECT id, identificativo_ufficiale, false FROM atti_nuovi
-      ) atto ON atto.identificativo_ufficiale = citato.identificativo AND NOT atto.non_rilevante
+        SELECT id, identificativo_ufficiale, giurisdizione, false FROM atti_nuovi
+      ) atto ON atto.giurisdizione::text || ':' || chiave_identificativo(atto.identificativo_ufficiale, atto.giurisdizione) = citato.chiave
+        AND NOT atto.non_rilevante
       ON CONFLICT DO NOTHING
     )
     UPDATE esecuzione_ricerca
@@ -221,15 +222,19 @@ async function completaRicerca(
   const attiDaBloccare = [...new Set(cambi.map((c) => c.attoId))];
   // In READ COMMITTED il lock deve essere un'istruzione separata: dopo un'attesa
   // l'istruzione successiva legge anche lo storico appena salvato dall'altro writer.
-  const risultato = attiDaBloccare.length === 0
-    ? await completa
-    : (await db.batch([
-        db.execute(sql`
-          SELECT id FROM atto_normativo WHERE ${inArray(attoNormativo.id, attiDaBloccare)}
-          ORDER BY id FOR NO KEY UPDATE
-        `),
-        completa,
-      ]))[1];
+  const lock = [
+    // Le Ricerche che propongono nuovi Atti leggono anche gli Atti appena
+    // inseriti da altre Ricerche, per collegare le Notizie alla riga vincente.
+    ...(atti.length > 0 ? [db.execute(sql`SELECT pg_advisory_xact_lock(hashtext('esg-agent:atti-nuovi'))`)] : []),
+    ...(attiDaBloccare.length > 0 ? [db.execute(sql`
+      SELECT id FROM atto_normativo WHERE ${inArray(attoNormativo.id, attiDaBloccare)}
+      ORDER BY id FOR NO KEY UPDATE
+    `)] : []),
+  ];
+  const [primoLock, ...altriLock] = lock;
+  const risultato = primoLock
+    ? (await db.batch([primoLock, ...altriLock, completa]))[lock.length] as Awaited<typeof completa>
+    : await completa;
   const [riga] = risultato.rows;
   return riga
     ? {

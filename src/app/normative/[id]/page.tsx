@@ -39,7 +39,7 @@ async function Scheda({ params }: { params: Promise<{ id: string }> }) {
     <div className="-mx-6 -mt-6">
       <header className="bg-cielo px-6 pt-6 pb-8">
         <div className="mx-auto flex max-w-7xl flex-col gap-5">
-          <Link href="/normative" className="flex w-fit items-center gap-1 text-sm font-bold text-primary hover:underline">
+          <Link href="/normative" className="flex w-fit items-center gap-1 text-sm font-bold text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
             <ChevronLeft aria-hidden className="size-4" />
             Normative
           </Link>
@@ -79,7 +79,7 @@ async function Scheda({ params }: { params: Promise<{ id: string }> }) {
               )}
             </span>
             {atto.urlTesto && (
-              <a href={atto.urlTesto} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-bold text-primary underline underline-offset-4">
+              <a href={atto.urlTesto} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-bold text-primary underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
                 Testo ufficiale
                 <ExternalLink aria-hidden className="size-3.5" />
               </a>

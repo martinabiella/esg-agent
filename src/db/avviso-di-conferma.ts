@@ -1,8 +1,8 @@
-import { and, asc, eq, gte, inArray, isNull, notExists, sql } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, isNull, notExists, or, sql } from "drizzle-orm";
 import { db } from "./index";
 import { impattoPerAtto } from "./applicabilita";
 import { cambiDiStatoNonVisti } from "./cambi-di-stato";
-import { attoNormativo, notizia, notiziaAtto, statoStorico } from "./schema";
+import { attoNormativo, attoSettore, notizia, notiziaAtto, statoStorico } from "./schema";
 import {
   costruisciAvviso,
   limiteNotizieAvviso,
@@ -11,23 +11,33 @@ import {
   type RigheAvviso,
 } from "@/lib/avviso-di-conferma";
 
+// Controllare i contenuti e assegnare i Settori sono due cose distinte.
+export function queryAttiDaConfermare() {
+  const contenutiGenerati = sql<boolean>`${attoNormativo.provenienzaContenuti} = 'agente' AND NOT ${attoNormativo.criteriConfermati}`;
+  const senzaSettori = sql<boolean>`(${attoNormativo.fonteId} IS NOT NULL OR ${attoNormativo.provenienzaContenuti} = 'agente')
+    AND NOT ${attoNormativo.tuttiISettori}
+    AND NOT EXISTS (SELECT 1 FROM ${attoSettore} WHERE ${attoSettore.attoId} = ${attoNormativo.id})`;
+  return db
+    .select({
+      id: attoNormativo.id,
+      titolo: attoNormativo.titolo,
+      aggiornatoIl: attoNormativo.aggiornatoIl,
+      contenutiGenerati: contenutiGenerati.as("contenuti_generati"),
+      senzaSettori: senzaSettori.as("senza_settori"),
+    })
+    .from(attoNormativo)
+    .where(
+      and(
+        or(contenutiGenerati, senzaSettori),
+        eq(attoNormativo.nonRilevante, false),
+      ),
+    );
+}
+
 export async function righeAvviso(): Promise<RigheAvviso> {
   const recenti = limiteNotizieAvviso(new Date());
   const [attiDaConfermare, cambi, notizieSuAtti, notizieSenzaAtto] = await Promise.all([
-    db
-      .select({
-        attoId: attoNormativo.id,
-        titolo: attoNormativo.titolo,
-        aggiornatoIl: attoNormativo.aggiornatoIl,
-      })
-      .from(attoNormativo)
-      .where(
-        and(
-          eq(attoNormativo.provenienzaContenuti, "agente"),
-          eq(attoNormativo.criteriConfermati, false),
-          eq(attoNormativo.nonRilevante, false),
-        ),
-      ),
+    queryAttiDaConfermare(),
     cambiDiStatoNonVisti(),
     // Una Notizia che cita solo Atti Non rilevanti non compare in nessuno dei due elenchi.
     db
@@ -66,7 +76,7 @@ export async function righeAvviso(): Promise<RigheAvviso> {
       .orderBy(asc(notizia.id)),
   ]);
   return {
-    attiDaConfermare: attiDaConfermare.map((a) => ({ ...a, aggiornatoIl: a.aggiornatoIl.toISOString() })),
+    attiDaConfermare: attiDaConfermare.map(({ id, ...a }) => ({ ...a, attoId: id, aggiornatoIl: a.aggiornatoIl.toISOString() })),
     cambiDiStato: cambi,
     notizieSuAtti: notizieSuAtti.map((n) => ({ ...n, notiziaCreataIl: n.notiziaCreataIl.toISOString() })),
     notizieSenzaAtto,
