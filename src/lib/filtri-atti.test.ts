@@ -31,3 +31,22 @@ test("un parametro ripetuto (array) è ignorato: un solo valore per filtro", () 
 test("un filtro non valido non annulla gli altri", () => {
   assert.deepEqual(filtriAttiDaParams({ settore: "abc", tema: "2" }), { temaId: 2 });
 });
+
+import { vistaAttiDaParams } from "./filtri-atti";
+
+test("il testo cercato è ripulito, uno troppo corto è ignorato", () => {
+  assert.deepEqual(filtriAttiDaParams({ q: "  carbon   border " }), { q: "carbon border" });
+  assert.deepEqual(filtriAttiDaParams({ q: "a" }), {});
+});
+
+test("vista: pagina e ordine hanno un predefinito e ignorano i valori non validi", () => {
+  assert.deepEqual(vistaAttiDaParams({}), {
+    filtri: {},
+    pagina: 1,
+    ordine: { colonna: "aggiornamento", discendente: true },
+  });
+  const v = vistaAttiDaParams({ pagina: "3", ordine: "-titolo", stato: "in_vigore" });
+  assert.equal(v.pagina, 3);
+  assert.deepEqual(v.ordine, { colonna: "titolo", discendente: true });
+  assert.deepEqual(vistaAttiDaParams({ ordine: "drop table" }).ordine, { colonna: "aggiornamento", discendente: true });
+});
