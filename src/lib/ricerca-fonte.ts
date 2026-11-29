@@ -6,7 +6,7 @@
 import { z } from "zod";
 import type { esitoRicerca } from "../db/schema";
 import { type AttoDaCreare, type SettoreCatalogo, decidiAttiNuovi } from "./atti-nuovi";
-import { type AttoCatalogo, chiaveIdentificativo, trovaAttoCitato } from "./atto-citato";
+import { type AttoCatalogo, chiaveAtto, trovaAttoCitato } from "./atto-citato";
 import { type CambioApplicato, type StatoAtto, decidiCambiDiStato } from "./cambi-di-stato";
 import type { TipoFonte } from "./fonte";
 import {
@@ -44,8 +44,7 @@ export type NotiziaDaSalvare = {
   riassunto: string;
   segnalaNovita: boolean;
   atti: number[];
-  // Identificativi di Atti che questa stessa scrittura crea (AttoDaCreare):
-  // la Notizia si collega anche a loro.
+  // Chiavi canoniche (Giurisdizione e identificativo) degli Atti da creare.
   attiNuovi: string[];
 };
 
@@ -233,15 +232,18 @@ function notizieDaSalvare(
   nomeFonte: string,
   daCreare: readonly AttoDaCreare[],
 ): NotiziaDaSalvare[] {
-  const nuovi = new Map(daCreare.map((a) => [chiaveIdentificativo(a.identificativoUfficiale), a.identificativoUfficiale]));
+  const nuovi: AttoCatalogo[] = daCreare.map((a, id) => ({ ...a, id, nonRilevante: false }));
   return senzaDoppioni(notizie).map((n) => {
     const esiti = n.attiCitati.map((c) => trovaAttoCitato(c, atti));
     const collegati = esiti.flatMap((e) => (e.esito === "collegato" ? [e.attoId] : []));
     const attiNuovi = [
       ...new Set(
-        n.attiCitati.flatMap((c) => {
-          const nuovo = c.identificativoUfficiale ? nuovi.get(chiaveIdentificativo(c.identificativoUfficiale.trim())) : undefined;
-          return nuovo ? [nuovo] : [];
+        n.attiCitati.flatMap((c, i) => {
+          if (!c.identificativoUfficiale || esiti[i].esito !== "assente") return [];
+          const nuovo = trovaAttoCitato(c, nuovi);
+          if (nuovo.esito !== "collegato") return [];
+          const atto = daCreare[nuovo.attoId];
+          return [chiaveAtto(atto.identificativoUfficiale, atto.giurisdizione)];
         }),
       ),
     ];

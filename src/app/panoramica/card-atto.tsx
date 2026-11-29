@@ -50,6 +50,7 @@ export function CardAtto({ card: c }: { card: CardPanoramica }) {
       <ul className="mt-3 flex flex-wrap gap-1.5" aria-label="Cosa è successo">
         {c.cambiDiStato.length > 0 && <li><Badge>Cambio di Stato</Badge></li>}
         {c.nuovo && <li><Badge variant="secondary" className="bg-primary/10 text-primary">Nuovo Atto</Badge></li>}
+        {c.senzaSettori && <li><Badge variant="outline">Settori da assegnare</Badge></li>}
         {c.daConfermare && (
           <li>
             <Badge variant="outline" className="border-dashed border-primary text-primary">Da confermare</Badge>
@@ -80,7 +81,7 @@ export function CardAtto({ card: c }: { card: CardPanoramica }) {
         </p>
         {c.notizie.length > 0 && (
           <p className="text-sm text-muted-foreground">
-            <Link href={`/notizie?notizia=${c.notizie[0].id}`} className="hover:underline">
+            <Link href={`/notizie?notizia=${c.notizie[0].id}`} className="hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
               {c.notizie[0].titolo}
             </Link>
             {c.notizie.length > 1 && ` e altre ${c.notizie.length - 1}`}
@@ -105,14 +106,14 @@ export function CardAtto({ card: c }: { card: CardPanoramica }) {
                 </Avatar>
               )}
             </AvatarGroup>
-            <Link href={`/normative/${c.attoId}`} className="text-sm font-semibold text-primary underline underline-offset-4">
+            <Link href={`/normative/${c.attoId}`} className="text-sm font-semibold text-primary underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
               Tocca {clienti.length} {clienti.length === 1 ? "Cliente" : "Clienti"}
             </Link>
           </div>
         ) : (
           <span className="text-sm text-muted-foreground">Nessun Cliente toccato</span>
         )}
-        {c.daControllare && <PulsanteAtto attoId={c.attoId} mostrate={c.mostrate} />}
+        {(c.daConfermare || c.cambiDiStato.length > 0 || c.notizie.some((n) => n.daControllare)) && <PulsanteAtto attoId={c.attoId} mostrate={c.mostrate} />}
       </div>
     </li>
   );

@@ -96,14 +96,11 @@ export const fonte = pgTable(
   ],
 );
 
-// Gli stessi spazi di /\s/ in chiaveIdentificativo (src/lib/atto-citato.ts).
-const spaziIdentificativo = sql.raw(String.raw`U&'[\0009-\000D\0020\00A0\1680\2000-\200A\2028\2029\202F\205F\3000\FEFF]+'`);
-
 export const attoNormativo = pgTable("atto_normativo", {
   id: serial("id").primaryKey(),
   titolo: text("titolo").notNull(),
   // CELEX, numero COM, numero D.Lgs./DDL: quando esiste
-  identificativoUfficiale: text("identificativo_ufficiale").unique(),
+  identificativoUfficiale: text("identificativo_ufficiale"),
   giurisdizione: giurisdizione("giurisdizione").notNull(),
   tipo: tipoAtto("tipo").notNull(),
   stato: stato("stato").notNull(),
@@ -129,7 +126,7 @@ export const attoNormativo = pgTable("atto_normativo", {
   aggiornatoIl: timestamp("aggiornato_il").notNull().defaultNow(),
 }, (t) => [
   uniqueIndex("atto_normativo_identificativo_normalizzato_idx")
-    .on(sql`upper(regexp_replace(${t.identificativoUfficiale}, ${spaziIdentificativo}, '', 'g'))`),
+    .on(t.giurisdizione, sql`chiave_identificativo(${t.identificativoUfficiale}, ${t.giurisdizione})`),
 ]);
 
 export const statoStorico = pgTable(
@@ -145,6 +142,8 @@ export const statoStorico = pgTable(
     provenienza: provenienza("provenienza").notNull().default("persona"),
     // Quando una persona ha visto il cambio dell'agente (Avviso di conferma): null = non visto.
     vistoIl: timestamp("visto_il"),
+    // Quando l'agente ha registrato il cambio, distinto dalla data normativa.
+    rilevatoIl: timestamp("rilevato_il").notNull().defaultNow(),
   },
   (t) => [
     uniqueIndex("stato_storico_agente_atto_stato_data_idx")
@@ -275,6 +274,11 @@ export const notiziaAtto = pgTable(
   },
   (t) => [primaryKey({ columns: [t.notiziaId, t.attoId] })],
 );
+
+export const visitaPanoramica = pgTable("visita_panoramica", {
+  utenteId: text("utente_id").primaryKey(),
+  ultimaVisitaIl: timestamp("ultima_visita_il").notNull(),
+});
 
 // ---- Log delle Ricerche dell'agente (nessuna UI) ----
 

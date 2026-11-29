@@ -36,7 +36,7 @@ export async function RisultatiRicerca({ testo }: { testo: string }) {
         <h2 id="titolo-risultati" className="text-2xl font-bold text-primary">
           Risultati per «{testo}»
         </h2>
-        <Link href="/" className="text-sm font-semibold text-primary underline underline-offset-4">
+        <Link href="/" className="text-sm font-semibold text-primary underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
           Torna alla panoramica
         </Link>
       </div>
@@ -51,7 +51,7 @@ export async function RisultatiRicerca({ testo }: { testo: string }) {
           <ul className="mt-2 divide-y rounded-2xl border bg-card">
             {atti.map((a) => (
               <li key={a.id} className="p-4">
-                <Link href={`/normative/${a.id}`} className="font-serif-titolo text-lg font-bold text-primary hover:underline">
+                <Link href={`/normative/${a.id}`} className="font-serif-titolo text-lg font-bold text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
                   {a.titolo}
                 </Link>
                 <p className="mt-1 text-sm text-muted-foreground">
@@ -70,7 +70,7 @@ export async function RisultatiRicerca({ testo }: { testo: string }) {
           <ul className="mt-2 divide-y rounded-2xl border bg-card">
             {notizie.map((n) => (
               <li key={n.id} className="p-4">
-                <Link href={`/notizie?notizia=${n.id}`} className="font-semibold hover:underline">
+                <Link href={`/notizie?notizia=${n.id}`} className="font-semibold hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
                   {n.titolo}
                 </Link>
                 <p className="mt-1 text-sm text-muted-foreground">

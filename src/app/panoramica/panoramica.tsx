@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { io } from "next/cache";
 import { panoramica } from "@/db/panoramica";
+import { ultimaVisitaPanoramica } from "@/db/visita-panoramica";
 import { ultimaEsecuzione } from "@/db/ricerche";
 import { esitoEsecuzione } from "@/lib/esecuzione";
 import { cn } from "@/lib/utils";
@@ -15,10 +16,12 @@ import {
   type Periodo,
 } from "@/lib/panoramica";
 import { pulisciRicerca } from "@/lib/ricerca";
+import { utenteRichiesto } from "@/lib/auth";
 import { CardAtto } from "./card-atto";
 import { InArrivo, PossibiliNuoveNormative } from "./colonna-laterale";
 import { BarraRicerca, RisultatiRicerca } from "./ricerca";
 import { RiquadroAgente, type RiepilogoAgente } from "./riquadro-agente";
+import { RegistraVisita } from "./registra-visita";
 
 type Params = Record<string, string | string[] | undefined>;
 
@@ -42,7 +45,7 @@ function mostraDaParams(valore: string | string[] | undefined): number {
 function indirizzo(vista: Vista, cambia: Partial<Vista> = {}): string {
   const v = { ...vista, mostra: CARD_PER_VOLTA, ...cambia };
   const q = new URLSearchParams();
-  if (v.periodo !== "settimana") q.set("periodo", v.periodo);
+  if (v.periodo !== "visita") q.set("periodo", v.periodo);
   if (v.tema !== null) q.set("tema", String(v.tema));
   if (v.soloDaControllare) q.set("vista", "controllare");
   if (v.mostra !== CARD_PER_VOLTA) q.set("mostra", String(v.mostra));
@@ -56,7 +59,9 @@ export async function Panoramica({ searchParams }: { searchParams: Promise<Param
   const params = await searchParams;
   const periodo = periodoDaParams(params.periodo);
   const adesso = new Date();
-  const [dati, ultima] = await Promise.all([panoramica(periodo, adesso), ultimaEsecuzione()]);
+  const utente = await utenteRichiesto();
+  const ultimaVisita = await ultimaVisitaPanoramica(utente.id);
+  const [dati, ultima] = await Promise.all([panoramica(periodo, adesso, ultimaVisita), ultimaEsecuzione()]);
 
   const ricerca = pulisciRicerca(params.q);
   const temaScelto = temaDaParams(params.tema);
@@ -68,12 +73,12 @@ export async function Panoramica({ searchParams }: { searchParams: Promise<Param
     mostra: mostraDaParams(params.mostra),
   };
   const perTema = tema === null ? dati.card : dati.card.filter((c) => c.temi.includes(tema));
-  const nDaControllare = perTema.filter((c) => c.daControllare).length;
+  const nDaControllare = perTema.filter((c) => c.daControllare).length + (tema === null ? dati.notizieSenzaAtto.length : 0);
   // Prima ciò che aspetta una persona (l'ordinamento per impatto resta dentro ogni gruppo).
   const tutte = [...perTema].sort((a, b) => Number(b.daControllare) - Number(a.daControllare));
   const filtrate = vista.soloDaControllare ? tutte.filter((c) => c.daControllare) : tutte;
   const card = filtrate.slice(0, vista.mostra);
-  const intervallo = intervalloPeriodo(periodo, adesso);
+  const intervallo = intervalloPeriodo(periodo, adesso, ultimaVisita);
   const titolo = partiTitolo(dati.card.length, dati.clientiToccati);
 
   const riepilogo: RiepilogoAgente | null = ultima && {
@@ -86,6 +91,7 @@ export async function Panoramica({ searchParams }: { searchParams: Promise<Param
 
   return (
     <div className="-mx-6 -mt-6">
+      <RegistraVisita />
       <header className="bg-cielo px-6 pt-8">
         <div className="mx-auto flex max-w-7xl flex-col gap-4">
           <div className="flex flex-wrap items-end justify-between gap-4">
@@ -110,17 +116,17 @@ export async function Panoramica({ searchParams }: { searchParams: Promise<Param
             <div className="flex w-full flex-col items-stretch gap-3 sm:w-auto sm:items-end">
             <BarraRicerca testo={ricerca} />
             <nav aria-label="Periodo" className="flex self-start rounded-full bg-background p-1 text-sm font-semibold sm:self-end">
-              {(["settimana", "mese"] as const).map((p) => (
+              {(["visita", "settimana", "mese"] as const).map((p) => (
                 <Link
                   key={p}
                   href={indirizzo(vista, { periodo: p })}
                   aria-current={p === periodo ? "true" : undefined}
                   className={cn(
-                    "rounded-full px-5 py-2 transition-colors",
+                    "rounded-full px-5 py-2 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
                     p === periodo ? "bg-primary text-primary-foreground" : "hover:bg-muted",
                   )}
                 >
-                  {p === "settimana" ? "Settimana" : "Mese"}
+                  {p === "visita" ? "Ultima visita" : p === "settimana" ? "Settimana" : "Mese"}
                 </Link>
               ))}
             </nav>
@@ -134,7 +140,7 @@ export async function Panoramica({ searchParams }: { searchParams: Promise<Param
                 href={indirizzo(vista, { tema: t.id })}
                 aria-current={t.id === tema ? "true" : undefined}
                 className={cn(
-                  "flex shrink-0 items-center gap-2 rounded-t-xl px-5 py-3 text-sm font-semibold whitespace-nowrap",
+                  "flex shrink-0 items-center gap-2 rounded-t-xl px-5 py-3 text-sm font-semibold whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
                   t.id === tema ? "bg-background text-primary" : "bg-background/50 hover:bg-background/80",
                   t.conteggio === 0 && t.id !== tema && "text-foreground/60",
                 )}
@@ -171,7 +177,7 @@ export async function Panoramica({ searchParams }: { searchParams: Promise<Param
                     href={indirizzo(vista, { soloDaControllare: o.solo })}
                     aria-current={o.solo === vista.soloDaControllare ? "true" : undefined}
                     className={cn(
-                      "rounded-full px-4 py-1.5 transition-colors",
+                      "rounded-full px-4 py-1.5 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
                       o.solo === vista.soloDaControllare ? "bg-primary text-primary-foreground" : "hover:bg-background",
                     )}
                   >
@@ -209,7 +215,7 @@ export async function Panoramica({ searchParams }: { searchParams: Promise<Param
                 <Link
                   href={indirizzo(vista, { mostra: vista.mostra + CARD_PER_VOLTA })}
                   scroll={false}
-                  className="rounded-full border border-primary px-6 py-2 text-sm font-semibold text-primary hover:bg-primary/5"
+                  className="rounded-full border border-primary px-6 py-2 text-sm font-semibold text-primary hover:bg-primary/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                 >
                   Mostra altre {Math.min(CARD_PER_VOLTA, filtrate.length - card.length)}
                 </Link>

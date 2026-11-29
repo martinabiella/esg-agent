@@ -21,10 +21,11 @@ import {
 const vuote: RigheNovita = { nuoviAtti: [], cambiDiStato: [], notizie: [] };
 
 describe("periodo", () => {
-  it("il default è la settimana", () => {
-    assert.equal(periodoDaParams(undefined), "settimana");
-    assert.equal(periodoDaParams("boh"), "settimana");
+  it("il default è l'ultima visita", () => {
+    assert.equal(periodoDaParams(undefined), "visita");
+    assert.equal(periodoDaParams("boh"), "visita");
     assert.equal(periodoDaParams("mese"), "mese");
+    assert.equal(periodoDaParams("settimana"), "settimana");
   });
 
   it("la settimana va da lunedì a domenica", () => {
@@ -54,6 +55,16 @@ describe("periodo", () => {
     const i = intervalloPeriodo("mese", new Date("2026-02-10T12:00:00Z"));
     assert.deepEqual(i, { da: "2026-02-01", a: "2026-02-28" });
     assert.equal(etichettaPeriodo("mese", i), "Febbraio 2026");
+  });
+
+  it("usa l'ultima visita come inizio del periodo", () => {
+    const i = intervalloPeriodo("visita", new Date("2026-11-28T10:00:00Z"), new Date("2026-11-20T09:00:00Z"));
+    assert.deepEqual(i, { da: "2026-11-20", a: "2026-11-28" });
+  });
+
+  it("alla prima visita usa gli ultimi 30 giorni", () => {
+    const i = intervalloPeriodo("visita", new Date("2026-11-28T10:00:00Z"));
+    assert.deepEqual(i, { da: "2026-10-29", a: "2026-11-28" });
   });
 
   it("usa il fuso italiano: l'1 dicembre alle 00:30 a Roma è già dicembre", () => {
@@ -115,6 +126,7 @@ describe("costruisciCard", () => {
             attoId: 5,
             titolo: "Omnibus",
             contenutiGenerati: true,
+            senzaSettori: false,
             cambiDiStato: [{ id: 1, stato: "approvato", data: "2026-11-20" }],
             notizie: [{ id: 9, titolo: "Articolo" }],
             ultimoMovimento: "2026-11-25",
@@ -173,6 +185,7 @@ describe("costruisciCard", () => {
           attoId: 7,
           titolo: "Vecchio",
           contenutiGenerati: true,
+          senzaSettori: false,
           cambiDiStato: [],
           notizie: [],
           ultimoMovimento: "2026-10-01",
@@ -185,9 +198,26 @@ describe("costruisciCard", () => {
   });
 });
 
+it("un Atto inserito a mano non è un Nuovo Atto", () => {
+  const [card] = costruisciCard(
+    { ...vuote, nuoviAtti: [{ attoId: 1, titolo: "Manuale", creatoIl: "2026-11-20T00:00:00.000Z", daAgente: false }] },
+    { atti: [] },
+  );
+  assert.equal(card.nuovo, false);
+});
+
+it("un Atto senza Settori resta da controllare senza confondere i contenuti", () => {
+  const [card] = costruisciCard(vuote, {
+    atti: [{ attoId: 1, titolo: "Da classificare", contenutiGenerati: false, senzaSettori: true, cambiDiStato: [], notizie: [], ultimoMovimento: "2026-11-20" }],
+  });
+  assert.equal(card.senzaSettori, true);
+  assert.equal(card.daConfermare, false);
+  assert.equal(card.daControllare, true);
+});
+
 describe("ordinaCard", () => {
   it("prima chi tocca più Clienti, poi il movimento più recente", () => {
-    const base = { titolo: "", nuovo: false, daConfermare: false, cambiDiStato: [], notizie: [], daControllare: false, mostrate: { cambiDiStato: [], notizie: [] } };
+    const base = { titolo: "", nuovo: false, daConfermare: false, senzaSettori: false, cambiDiStato: [], notizie: [], daControllare: false, mostrate: { cambiDiStato: [], notizie: [] } };
     const card = [
       { ...base, attoId: 1, ultimoMovimento: "2026-11-20" },
       { ...base, attoId: 2, ultimoMovimento: "2026-11-25" },

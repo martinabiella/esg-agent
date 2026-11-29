@@ -6,10 +6,10 @@
 
 import type { ImpattoClienti } from "./avviso-di-conferma";
 
-export type Periodo = "settimana" | "mese";
+export type Periodo = "visita" | "settimana" | "mese";
 
 export function periodoDaParams(valore: string | string[] | undefined): Periodo {
-  return valore === "mese" ? "mese" : "settimana";
+  return valore === "mese" ? "mese" : valore === "settimana" ? "settimana" : "visita";
 }
 
 const data = (anno: number, mese: number, giorno: number) =>
@@ -24,7 +24,11 @@ export type Intervallo = { da: string; a: string };
 
 // Settimana di calendario (lunedì-domenica) o mese di calendario che contiene oggi.
 // Gli estremi sono inclusi, come date AAAA-MM-GG.
-export function intervalloPeriodo(periodo: Periodo, adesso: Date): Intervallo {
+export function intervalloPeriodo(periodo: Periodo, adesso: Date, ultimaVisita?: Date | null): Intervallo {
+  if (periodo === "visita") {
+    const da = ultimaVisita ?? new Date(adesso.getTime() - 30 * 24 * 60 * 60 * 1000);
+    return { da: da.toISOString().slice(0, 10), a: oggiInItalia(adesso) };
+  }
   const [anno, mese, giorno] = oggiInItalia(adesso).split("-").map(Number);
   if (periodo === "mese") {
     return { da: data(anno, mese - 1, 1), a: data(anno, mese, 0) };
@@ -42,6 +46,7 @@ const mesi = [
 export function etichettaPeriodo(periodo: Periodo, { da, a }: Intervallo): string {
   const [annoA, meseA, giornoA] = a.split("-").map(Number);
   const [, meseDa, giornoDa] = da.split("-").map(Number);
+  if (periodo === "visita") return `Dall'ultima visita al ${giornoA} ${mesi[meseA - 1]} ${annoA}`;
   if (periodo === "mese") return `${mesi[meseA - 1][0].toUpperCase()}${mesi[meseA - 1].slice(1)} ${annoA}`;
   const inizio = meseDa === meseA ? `${giornoDa}` : `${giornoDa} ${mesi[meseDa - 1]}`;
   return `Settimana dal ${inizio} al ${giornoA} ${mesi[meseA - 1]} ${annoA}`;
@@ -86,6 +91,7 @@ export type DaControllare = {
     attoId: number;
     titolo: string;
     contenutiGenerati: boolean;
+    senzaSettori: boolean;
     cambiDiStato: { id: number; stato: string; data: string }[];
     notizie: { id: number; titolo: string }[];
     ultimoMovimento: string;
@@ -97,6 +103,7 @@ export type CardNovita = {
   titolo: string;
   nuovo: boolean;
   daConfermare: boolean;
+  senzaSettori: boolean;
   cambiDiStato: { id: number; stato: string; data: string; daVedere: boolean }[];
   notizie: { id: number; titolo: string; fonte: string | null; daControllare: boolean }[];
   // Data (AAAA-MM-GG) dell'ultimo fatto: ordina a parità di impatto.
@@ -117,6 +124,7 @@ export function costruisciCard(novita: RigheNovita, aControllare: DaControllare)
         titolo,
         nuovo: false,
         daConfermare: false,
+        senzaSettori: false,
         cambiDiStato: [],
         notizie: [],
         ultimoMovimento: "",
@@ -150,7 +158,7 @@ export function costruisciCard(novita: RigheNovita, aControllare: DaControllare)
 
   for (const a of novita.nuoviAtti) {
     const c = card(a.attoId, a.titolo);
-    c.nuovo = true;
+    c.nuovo ||= a.daAgente;
     movimento(c, a.creatoIl.slice(0, 10));
   }
   for (const x of novita.cambiDiStato) {
@@ -167,13 +175,14 @@ export function costruisciCard(novita: RigheNovita, aControllare: DaControllare)
   for (const a of aControllare.atti) {
     const c = card(a.attoId, a.titolo);
     if (a.contenutiGenerati) c.daConfermare = true;
+    c.senzaSettori ||= a.senzaSettori;
     for (const x of a.cambiDiStato) aggiungiCambio(c, x, true);
     for (const n of a.notizie) aggiungiNotizia(c, { ...n, fonte: null }, true);
     movimento(c, a.ultimoMovimento);
   }
 
   for (const c of perAtto.values()) {
-    c.daControllare = c.daConfermare || c.cambiDiStato.some((x) => x.daVedere) || c.notizie.some((n) => n.daControllare);
+    c.daControllare = c.daConfermare || c.senzaSettori || c.cambiDiStato.some((x) => x.daVedere) || c.notizie.some((n) => n.daControllare);
     c.mostrate = {
       cambiDiStato: c.cambiDiStato.filter((x) => x.daVedere).map((x) => x.id),
       notizie: c.notizie.filter((n) => n.daControllare).map((n) => n.id),
