@@ -85,6 +85,13 @@
       "when": 1795909284309,
       "tag": "0011_slow_thunderbolt",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1796752792296,
+      "tag": "0012_tema_monitorato",
+      "breakpoints": true
     }
   ]
 }
