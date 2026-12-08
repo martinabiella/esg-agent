@@ -2,6 +2,7 @@ import { and, asc, desc, eq, gt, gte, inArray, isNull, lt, max, sql } from "driz
 import { db } from "./index";
 import { fontiDaControllare } from "./fonti";
 import { attoNormativo, chiaveNomeFonte, esecuzioneRicerca, fonte, settore, tema } from "./schema";
+import type { ArchivioRicerchePerTema } from "@/lib/ricerca-tema";
 import type {
   ArchivioEsecuzioni,
   AperturaEsecuzione,
@@ -36,6 +37,24 @@ export async function ultimaRicercaRiuscita(fonteId: number): Promise<Ricerca | 
   return riga?.ricerca ?? null;
 }
 
+// Come ultimaRicercaRiuscita, per le Ricerche per Tema (temaId null = la
+// Ricerca generale). Non c'è un URL che cambi: conta ogni Ricerca completata.
+export async function ultimaRicercaRiuscitaPerTema(temaId: number | null): Promise<Ricerca | null> {
+  const [riga] = await db
+    .select()
+    .from(esecuzioneRicerca)
+    .where(
+      and(
+        eq(esecuzioneRicerca.tipo, "per_tema"),
+        eq(esecuzioneRicerca.esito, "completata"),
+        temaId === null ? isNull(esecuzioneRicerca.temaId) : eq(esecuzioneRicerca.temaId, temaId),
+      ),
+    )
+    .orderBy(desc(esecuzioneRicerca.avviataIl), desc(esecuzioneRicerca.id))
+    .limit(1);
+  return riga ?? null;
+}
+
 // Le Ricerche dell'ultima esecuzione, cioè quelle con l'avvio più recente
 // (un'esecuzione le registra tutte con lo stesso avviata_il), per nome della
 // Fonte. null se non è mai partita una Ricerca.
@@ -51,9 +70,12 @@ export async function ultimaEsecuzione(): Promise<UltimaEsecuzione | null> {
     .from(esecuzioneRicerca)
     .leftJoin(fonte, eq(fonte.id, esecuzioneRicerca.fonteId))
     .where(
-      eq(
-        esecuzioneRicerca.avviataIl,
-        db.select({ il: max(esecuzioneRicerca.avviataIl) }).from(esecuzioneRicerca),
+      and(
+        eq(esecuzioneRicerca.tipo, "per_fonte"),
+        eq(
+          esecuzioneRicerca.avviataIl,
+          db.select({ il: max(esecuzioneRicerca.avviataIl) }).from(esecuzioneRicerca).where(eq(esecuzioneRicerca.tipo, "per_fonte")),
+        ),
       ),
     )
     .orderBy(asc(chiaveNomeFonte(fonte.nome)), asc(esecuzioneRicerca.id));
@@ -84,6 +106,7 @@ async function completaRicerca(
   notizie: NotiziaDaSalvare[],
   atti: AttoDaCreare[],
   cambi: CambioApplicato[],
+  conferme: number[],
 ) {
   const righeCambi = cambi.map((c) => ({ atto_id: c.attoId, stato: c.stato, data: c.data }));
   const righe = notizie.map((n) => ({
@@ -135,6 +158,14 @@ async function completaRicerca(
         SELECT DISTINCT ON (atto_id) atto_id, stato FROM storico_nuovo ORDER BY atto_id, data DESC
       ) u
       WHERE a.id = u.atto_id
+      RETURNING a.id
+    ), stato_confermato AS (
+      UPDATE atto_normativo a
+      SET stato_confermato_il = now()
+      FROM (SELECT DISTINCT (j.value)::int AS atto_id FROM jsonb_array_elements_text(${JSON.stringify(conferme)}::jsonb) AS j) c
+      WHERE a.id = c.atto_id AND NOT a.non_rilevante AND a.stato <> 'abrogato'
+        AND a.id NOT IN (SELECT atto_id FROM cambi_validi)
+        AND EXISTS (SELECT 1 FROM ricerca_bloccata)
       RETURNING a.id
     ), dati_atti AS (
       SELECT * FROM jsonb_to_recordset(${JSON.stringify(righeAtti)}::jsonb) AS a(
@@ -219,7 +250,7 @@ async function completaRicerca(
     WHERE id IN (SELECT id FROM ricerca_bloccata)
     RETURNING notizie_create, atti_creati, (SELECT count(*) FROM stato_aggiornato) AS cambi_di_stato
   `);
-  const attiDaBloccare = [...new Set(cambi.map((c) => c.attoId))];
+  const attiDaBloccare = [...new Set([...cambi.map((c) => c.attoId), ...conferme])];
   // In READ COMMITTED il lock deve essere un'istruzione separata: dopo un'attesa
   // l'istruzione successiva legge anche lo storico appena salvato dall'altro writer.
   const lock = [
@@ -286,7 +317,29 @@ async function apriEsecuzione({
   };
 }
 
-export const archivioRicerche: ArchivioEsecuzioni = {
+export const archivioRicerche: ArchivioEsecuzioni & ArchivioRicerchePerTema = {
+  async ultimaRicercaRiuscitaPerTema(temaId) {
+    return (await ultimaRicercaRiuscitaPerTema(temaId))?.avviataIl ?? null;
+  },
+
+  async temiDaCercare() {
+    return db.select({ id: tema.id, nome: tema.nome }).from(tema).where(eq(tema.monitorato, true)).orderBy(asc(tema.nome));
+  },
+
+  // Il cast ::integer serve: con il driver HTTP i parametri nel VALUES raw
+  // arrivano come testo.
+  async registraRicerchePerTema(avviataIl, temaIds) {
+    if (temaIds.length === 0) return [];
+    const righe = temaIds.map((temaId) => ({ tema_id: temaId }));
+    const { rows } = await db.execute<{ id: number; tema_id: number | null }>(sql`
+      INSERT INTO esecuzione_ricerca (tipo, tema_id, avviata_il, esito)
+      SELECT 'per_tema', r.tema_id, ${avviataIl.toISOString()}::timestamp, 'in_corso'
+      FROM jsonb_to_recordset(${JSON.stringify(righe)}::jsonb) AS r(tema_id int)
+      RETURNING id, tema_id
+    `);
+    return rows.map((r) => ({ temaId: r.tema_id === null ? null : Number(r.tema_id), ricercaId: Number(r.id) }));
+  },
+
   fontiDaControllare,
   apriEsecuzione,
 
@@ -346,6 +399,10 @@ export const archivioRicerche: ArchivioEsecuzioni = {
       .select({ id: settore.id, nome: settore.nome, descrizione: settore.descrizione })
       .from(settore)
       .orderBy(asc(settore.nome));
+  },
+
+  async ambito() {
+    return (await db.select({ nome: tema.nome }).from(tema).where(eq(tema.monitorato, true)).orderBy(asc(tema.nome))).map((t) => t.nome);
   },
 
   async nomiTemi() {
