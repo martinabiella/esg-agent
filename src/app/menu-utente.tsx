@@ -8,6 +8,7 @@ const voci = [
   { href: "/normative", label: "Normative" },
   { href: "/settori", label: "Settori" },
   { href: "/clienti", label: "Clienti" },
+  { href: "/novita", label: "Novità" },
   { href: "/notizie", label: "Notizie" },
   { href: "/fonti", label: "Fonti" },
 ];

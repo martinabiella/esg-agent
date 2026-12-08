@@ -146,10 +146,10 @@ async function completaRicerca(
       INSERT INTO atto_normativo
         (titolo, identificativo_ufficiale, giurisdizione, tipo, stato, summary, url_testo,
          criteri_soglie, criteri_testo, criteri_confermati, tutti_i_settori, non_rilevante,
-         provenienza_contenuti, fonte_id, aggiornato_il)
+         provenienza_contenuti, creato_dall_agente, fonte_id, aggiornato_il)
       SELECT a.titolo, a.identificativo, a.giurisdizione, a.tipo, a.stato, a.summary, a.url_testo,
         a.criteri_soglie, a.criteri_testo, false, a.tutti_i_settori, false,
-        'agente'::provenienza, r.fonte_id, now()
+        'agente'::provenienza, true, r.fonte_id, now()
       FROM dati_atti a CROSS JOIN ricerca_bloccata r
       ON CONFLICT DO NOTHING
       RETURNING id, identificativo_ufficiale, giurisdizione

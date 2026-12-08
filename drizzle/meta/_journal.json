@@ -85,6 +85,13 @@
       "when": 1795909284309,
       "tag": "0011_slow_thunderbolt",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1796751691935,
+      "tag": "0012_creato_dall_agente",
+      "breakpoints": true
     }
   ]
 }

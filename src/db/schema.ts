@@ -120,6 +120,9 @@ export const attoNormativo = pgTable("atto_normativo", {
     .default("persona"),
   // Fonte da cui l'agente ha scoperto l'Atto: null per gli Atti inseriti a mano.
   fonteId: integer("fonte_id").references(() => fonte.id, { onDelete: "set null" }),
+  // true = creato dall'agente; resta vero anche dopo che una persona lo ha controllato
+  // (provenienza_contenuti passa a «persona»). Serve alla pagina Novità.
+  creatoDallAgente: boolean("creato_dall_agente").notNull().default(false),
   // Ultima volta che una Fonte ufficiale ha confermato lo Stato.
   statoConfermatoIl: timestamp("stato_confermato_il"),
   creatoIl: timestamp("creato_il").notNull().defaultNow(),
