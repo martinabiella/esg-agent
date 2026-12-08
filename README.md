@@ -58,7 +58,7 @@ Variabili d'ambiente (in `.env.local`, mai nel repository):
 | `PARALLEL_WEBHOOK_SECRET` | Segreto dei webhook di Parallel (`whsec_…`, in Parallel → Settings → Webhooks): verifica la firma del webhook |
 | `PARALLEL_WEBHOOK_URL` | Facoltativa. URL a cui Parallel manda il webhook; se manca, `https://<dominio di produzione Vercel>/api/parallel/webhook` |
 | `CRON_SECRET` | Segreto del cron delle Ricerche, almeno 16 caratteri: `openssl rand -base64 32`. Vercel lo manda come `Authorization: Bearer <CRON_SECRET>`; senza, l'endpoint del cron risponde 500 |
-| `TETTO_RICERCHE` | Facoltativa. Numero massimo di Ricerche per Esecuzione (intero positivo, default 20) |
+| `TETTO_RICERCHE` | Facoltativa. Numero massimo di Ricerche per Esecuzione (intero positivo, default 22) |
 
 Per le scritture (azioni server e rotte API) usare `utenteRichiesto()` da `@/lib/auth`: restituisce l'utente corrente o lancia `NonAutenticatoError`. Fanno eccezione il webhook di Parallel (`/api/parallel/webhook`), che si autentica con la firma di Parallel, e il cron delle Ricerche (`/api/cron/esecuzione`), che si autentica con `CRON_SECRET` (vedi "Agente (Parallel)").
 
@@ -103,7 +103,7 @@ Un'Esecuzione parte in due modi:
 - il pulsante «Avvia ricerca ora» nella pagina Fonti, per qualunque utente autenticato.
 
 Regole dell'Esecuzione:
-- **Tetto.** Partono al massimo `TETTO_RICERCHE` Ricerche: prima le Fonti ufficiali, poi le editoriali. A parità di tipo partono prima le Fonti mai partite e poi quelle partite meno di recente. Le altre sono registrate come «saltate per tetto».
+- **Tetto.** Partono al massimo `TETTO_RICERCHE` Ricerche: prima le Fonti ufficiali, poi le editoriali, poi i Temi monitorati e per ultima la Ricerca generale. A parità di gruppo partono prima le Ricerche mai partite e poi quelle partite meno di recente. Le altre sono registrate come «saltate per tetto».
 - **Blocco dei nuovi avvii.** Se una Ricerca avviata da meno di 2 ore è ancora in corso, né il cron né il pulsante avviano un'altra Esecuzione. Dopo 2 ore la Ricerca non blocca più e risulta «Senza risposta» nel riepilogo, ma può ancora ricevere il risultato.
 - **Ritardi.** Dopo 48 ore, la prossima Esecuzione chiude solo le Ricerche senza un ID di run Parallel. Per le altre, un webhook in ritardo può ancora salvare le Notizie.
 - **Nessun retry.** Una Ricerca fallita si recupera all'Esecuzione successiva grazie alla finestra temporale.

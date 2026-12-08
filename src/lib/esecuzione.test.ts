@@ -100,9 +100,9 @@ test("tettoRicerche: il valore di TETTO_RICERCHE, se è un intero positivo", () 
   assert.equal(tettoRicerche(" 35 "), 35);
 });
 
-test("tettoRicerche: 20 se la variabile manca o non è valida", () => {
+test("tettoRicerche: 22 se la variabile manca o non è valida", () => {
   for (const valore of [undefined, "", "  ", "zero", "0", "-3", "4.5", "12 Fonti"]) {
-    assert.equal(tettoRicerche(valore), 20, `valore ${JSON.stringify(valore)}`);
+    assert.equal(tettoRicerche(valore), 22, `valore ${JSON.stringify(valore)}`);
   }
 });
 

@@ -35,7 +35,7 @@ const ERRORE_IMPREVISTO = "Errore imprevisto: la Ricerca non è partita.";
 // Tetto di Ricerche per Esecuzione, se TETTO_RICERCHE manca o non è valida:
 // lascia spazio alle Fonti ufficiali, a una Ricerca per Tema e a quella
 // generale, con margine per la crescita dell'elenco.
-export const TETTO_PREDEFINITO = 20;
+export const TETTO_PREDEFINITO = 22;
 
 export function tettoRicerche(valore: string | undefined): number {
   const testo = valore?.trim() ?? "";
