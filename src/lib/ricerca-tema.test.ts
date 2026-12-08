@@ -1,14 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ORA, dipendenze, dipendenzePerTema } from "./agente-finto";
+import { ORA, dipendenze } from "./agente-finto";
 import { avviaEsecuzione } from "./esecuzione";
 import { ErroreParallel } from "./parallel";
 import { elaboraWebhook } from "./ricerca-fonte";
-import { avviaRicerchePerTema } from "./ricerca-tema";
 import { statoVerificato } from "./stato-verificato";
 
 function conTemi(nomi: string[]) {
-  const ambiente = dipendenzePerTema();
+  const ambiente = dipendenze();
   ambiente.archivio.temiConId = nomi.map((nome, i) => ({ id: i + 1, nome }));
   ambiente.archivio.temi = nomi;
   ambiente.archivio.settori = [{ id: 1, nome: "Energia", descrizione: "" }];
@@ -50,13 +49,13 @@ const candidato = () => ({
 test("avvio: per N Temi partono N+1 Ricerche, una per Tema e una generale", async () => {
   const { archivio, client, deps } = conTemi(["Economia circolare", "Clima", "Rendicontazione"]);
 
-  const esito = await avviaRicerchePerTema(deps);
+  const esito = await avviaEsecuzione(deps);
 
-  assert.deepEqual(esito, { avviate: 4, fallite: 0 });
+  assert.deepEqual(esito, { esito: "avviata", avviataIl: ORA, avviate: 4, fallite: 0, saltate: 0 });
   assert.equal(client.richieste.length, 4);
   assert.deepEqual(
-    archivio.ricerche.map((r) => [r.fonteId, archivio.temiRicerca.get(r.id), r.esito, r.parallelRunId !== null]),
-    [1, 2, 3, null].map((t) => [null, t, "in_corso", true]),
+    archivio.ricerche.map((r) => [r.tipo, r.fonteId, r.temaId, r.esito, r.parallelRunId !== null]),
+    [1, 2, 3, null].map((t) => ["per_tema", null, t, "in_corso", true]),
   );
   assert.ok(client.richieste[0].input.includes("«Economia circolare»"));
   assert.ok(client.richieste[3].input.includes("in discussione o appena pubblicata"));
@@ -66,7 +65,7 @@ test("avvio: un Tema nuovo entra nella scoperta senza altro", async () => {
   const { archivio, client, deps } = conTemi(["Clima"]);
   archivio.temiConId.push({ id: 2, nome: "Biodiversità" });
 
-  await avviaRicerchePerTema(deps);
+  await avviaEsecuzione(deps);
 
   assert.equal(client.richieste.length, 3);
   assert.ok(client.richieste[1].input.includes("«Biodiversità»"));
@@ -76,7 +75,7 @@ test("avvio: nessuna restrizione di dominio, finestra dall'ultima Ricerca riusci
   const { archivio, client, deps } = conTemi(["Clima", "Acqua"]);
   archivio.ultimaRiuscitaTema.set(1, new Date("2026-11-12T06:00:00Z"));
 
-  await avviaRicerchePerTema(deps);
+  await avviaEsecuzione(deps);
 
   assert.deepEqual(client.richieste[0].source_policy, { after_date: "2026-11-12" });
   assert.deepEqual(client.richieste[1].source_policy, { after_date: "2026-10-20" });
@@ -89,16 +88,16 @@ test("avvio: se una Ricerca non parte le altre proseguono", async () => {
   const { archivio, client, deps } = conTemi(["Clima", "Acqua"]);
   client.falliscePer.set("Clima", new ErroreParallel(429, "rate"));
 
-  const esito = await avviaRicerchePerTema(deps);
+  const esito = await avviaEsecuzione(deps);
 
-  assert.deepEqual(esito, { avviate: 2, fallite: 1 });
+  assert.deepEqual(esito, { esito: "avviata", avviataIl: ORA, avviate: 2, fallite: 1, saltate: 0 });
   assert.equal(archivio.ricerche[0].esito, "fallita");
   assert.equal(archivio.ricerche[1].esito, "in_corso");
 });
 
 async function trovato(contenuto: unknown) {
   const ambiente = conTemi(["Economia circolare"]);
-  await avviaRicerchePerTema(ambiente.deps);
+  await avviaEsecuzione(ambiente.deps);
   // La Ricerca per il Tema 1 è la prima: run trun_1.
   ambiente.client.risultati.set("trun_1", { metadata: ambiente.client.richieste[0].metadata, contenuto });
   return ambiente;
@@ -197,7 +196,7 @@ test("webhook: una Ricerca per Fonte ufficiale che conferma lo Stato imposta la 
 
   // Una Ricerca per Fonte ufficiale, avviata a mano nel log finto.
   archivio.ricerche.push({
-    id: 99, fonteId: 1, avviataIl: ORA, parallelRunId: "trun_fonte", esito: "in_corso", errore: null, notizieCreate: 0, attiCreati: 0,
+    id: 99, tipo: "per_fonte", temaId: null, fonteId: 1, avviataIl: ORA, parallelRunId: "trun_fonte", esito: "in_corso", errore: null, notizieCreate: 0, attiCreati: 0,
   });
   client.risultati.set("trun_fonte", {
     metadata: { fonte_id: 1, fonte_nome: "EUR-Lex", fonte_tipo: "ufficiale", versione_schema: 3 },
@@ -245,7 +244,7 @@ test("ambito: la Ricerca generale resta dentro l'ambito, quella per Tema cerca s
   const { archivio, client, deps } = conTemi(["Pesca sostenibile"]);
   archivio.ambitoMonitorato = ["Pesca sostenibile"];
 
-  await avviaRicerchePerTema(deps);
+  await avviaEsecuzione(deps);
 
   assert.ok(client.richieste[0].input.includes("sul tema «Pesca sostenibile»"));
   assert.equal(client.richieste[0].input.includes("Ambito:"), false);

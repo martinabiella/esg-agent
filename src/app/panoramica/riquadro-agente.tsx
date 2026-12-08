@@ -39,7 +39,7 @@ function avviso(stato: NonNullable<StatoAvvio>): string {
     case "gia_in_corso":
       return `C'è già un'Esecuzione in corso, avviata il ${formatoDataOra.format(stato.inCorsoDal)}.`;
     case "nessuna_fonte":
-      return "Non ci sono Fonti da controllare: aggiungine una.";
+      return "Non ci sono Fonti né Temi da controllare: aggiungine una Fonte o monitora un Tema.";
     case "errore":
       return stato.messaggio;
   }

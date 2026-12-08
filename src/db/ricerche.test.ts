@@ -1,0 +1,89 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { postgresDiProva } from "./test/postgres";
+
+const AVVIO = new Date("2026-11-19T06:00:00Z");
+// Le righe grezze di PGlite (timestamp senza fuso) sono Date in ora locale;
+// il driver di produzione le legge come UTC. Qui si confronta in ora locale.
+const comeLetta = (iso: string) => new Date(iso.replace("Z", ""));
+
+const DUE_ORE_PRIMA = new Date(AVVIO.getTime() - 2 * 60 * 60 * 1000);
+
+test("apriEsecuzione: registra Ricerche per Fonte, per Tema e la generale, quelle oltre il tetto saltate", async (t) => {
+  const postgres = await postgresDiProva(t);
+  const { archivioRicerche } = await import("./ricerche");
+  await postgres.exec(`
+    INSERT INTO fonte (id, nome, url, tipo) VALUES (1, 'EUR-Lex', 'https://eur-lex.europa.eu/', 'ufficiale');
+    INSERT INTO tema (id, nome) VALUES (1, 'Clima'), (2, 'Acqua');
+  `);
+
+  const apertura = await archivioRicerche.apriEsecuzione({
+    avviataIl: AVVIO,
+    daAvviare: [{ tipo: "fonte", id: 1 }, { tipo: "tema", id: 1 }],
+    saltate: [{ tipo: "tema", id: 2 }, { tipo: "generale" }],
+    bloccanteDal: DUE_ORE_PRIMA,
+  });
+
+  assert.equal(apertura.esito, "aperta");
+  if (apertura.esito !== "aperta") return;
+  assert.deepEqual(apertura.ricerche.map((r) => r.riferimento), [{ tipo: "fonte", id: 1 }, { tipo: "tema", id: 1 }]);
+  const { rows } = await postgres.query(
+    `SELECT tipo, fonte_id, tema_id, esito, avviata_il, terminata_il FROM esecuzione_ricerca ORDER BY id`,
+  );
+  assert.deepEqual(
+    rows.map((r) => { const x = r as Record<string, unknown>; return [x.tipo, x.fonte_id, x.tema_id, x.esito, x.terminata_il === null]; }),
+    [
+      ["per_fonte", 1, null, "in_corso", true],
+      ["per_tema", null, 1, "in_corso", true],
+      ["per_tema", null, 2, "saltata_per_tetto", false],
+      ["per_tema", null, null, "saltata_per_tetto", false],
+    ],
+  );
+  assert.equal(new Set(rows.map((r) => String((r as Record<string, unknown>).avviata_il))).size, 1);
+});
+
+test("apriEsecuzione: una Ricerca per Tema in corso da meno di due ore blocca un nuovo avvio senza registrare nulla", async (t) => {
+  const postgres = await postgresDiProva(t);
+  const { archivioRicerche } = await import("./ricerche");
+  await postgres.exec(`INSERT INTO tema (id, nome) VALUES (1, 'Clima')`);
+  const primoAvvio = new Date(AVVIO.getTime() - 60 * 60 * 1000);
+  await archivioRicerche.apriEsecuzione({
+    avviataIl: primoAvvio,
+    daAvviare: [{ tipo: "tema", id: 1 }],
+    saltate: [],
+    bloccanteDal: new Date(primoAvvio.getTime() - 2 * 60 * 60 * 1000),
+  });
+
+  const apertura = await archivioRicerche.apriEsecuzione({
+    avviataIl: AVVIO,
+    daAvviare: [{ tipo: "tema", id: 1 }, { tipo: "generale" }],
+    saltate: [],
+    bloccanteDal: DUE_ORE_PRIMA,
+  });
+
+  assert.deepEqual(apertura, { esito: "bloccata", inCorsoDal: comeLetta(primoAvvio.toISOString()) });
+  assert.equal((await postgres.query(`SELECT 1 FROM esecuzione_ricerca`)).rows.length, 1);
+});
+
+test("temiDaControllare e ultimaGeneralePartitaIl: solo i Temi monitorati, con l'ultima Ricerca partita (non saltata)", async (t) => {
+  const postgres = await postgresDiProva(t);
+  const { archivioRicerche } = await import("./ricerche");
+  await postgres.exec(`
+    INSERT INTO tema (id, nome, monitorato) VALUES (1, 'Clima', true), (2, 'Acqua', true), (3, 'Rumore', false);
+    INSERT INTO esecuzione_ricerca (tipo, tema_id, avviata_il, esito) VALUES
+      ('per_tema', 1, '2026-11-05 06:00', 'completata'),
+      ('per_tema', 1, '2026-11-12 06:00', 'fallita'),
+      ('per_tema', 1, '2026-11-19 06:00', 'saltata_per_tetto'),
+      ('per_tema', NULL, '2026-11-12 06:00', 'completata'),
+      ('per_tema', NULL, '2026-11-19 06:00', 'saltata_per_tetto'),
+      ('per_tema', 3, '2026-11-12 06:00', 'completata');
+  `);
+
+  const temi = await archivioRicerche.temiDaControllare();
+
+  assert.deepEqual(
+    temi.map((x) => [x.id, x.nome, x.ultimaPartitaIl?.getTime() ?? null]),
+    [[2, "Acqua", null], [1, "Clima", comeLetta("2026-11-12T06:00:00Z").getTime()]],
+  );
+  assert.equal((await archivioRicerche.ultimaGeneralePartitaIl())?.getTime(), comeLetta("2026-11-12T06:00:00Z").getTime());
+});

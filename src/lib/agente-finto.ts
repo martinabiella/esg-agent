@@ -4,8 +4,7 @@
 import type { AttoDaCreare } from "./atti-nuovi";
 import { type AttoCatalogo, chiaveAtto } from "./atto-citato";
 import type { CambioApplicato, StatoAtto } from "./cambi-di-stato";
-import type { ArchivioEsecuzioni, DipendenzeEsecuzione, FonteDaControllare, NuovaEsecuzione } from "./esecuzione";
-import type { ArchivioRicerchePerTema, DipendenzeRicerchePerTema } from "./ricerca-tema";
+import type { ArchivioEsecuzioni, DipendenzeEsecuzione, FonteDaControllare, NuovaEsecuzione, RiferimentoRicerca } from "./esecuzione";
 import type { ClientParallel, RichiestaTaskRun, RisultatoTaskRun } from "./parallel";
 import type { EsitoRicerca, NotiziaDaSalvare, SettoreConDescrizione } from "./ricerca-fonte";
 
@@ -14,6 +13,9 @@ export const ORA = new Date("2026-11-19T06:00:00Z");
 export type RicercaFinta = {
   id: number;
   fonteId: number | null;
+  // Id del Tema; null per una Ricerca per Fonte e per la generale (tipo "per_tema").
+  temaId: number | null;
+  tipo: "per_fonte" | "per_tema";
   avviataIl: Date;
   parallelRunId: string | null;
   esito: EsitoRicerca;
@@ -25,10 +27,8 @@ export type RicercaFinta = {
 // Salvata: i collegamenti agli Atti nuovi sono già risolti in `atti`.
 export type NotiziaFinta = Omit<NotiziaDaSalvare, "attiNuovi"> & { id: number };
 
-export class ArchivioFinto implements ArchivioEsecuzioni, ArchivioRicerchePerTema {
-  // Per le Ricerche per Tema: id Tema (null = generale) di ogni Ricerca registrata.
-  temiRicerca = new Map<number, number | null>();
-  // I Temi esistenti con il loro id, per la scoperta.
+export class ArchivioFinto implements ArchivioEsecuzioni {
+  // I Temi monitorati con il loro id, per la scoperta.
   temiConId: { id: number; nome: string }[] = [];
   ultimaRiuscitaTema = new Map<number | null, Date>();
   fonti: FonteDaControllare[] = [];
@@ -48,6 +48,17 @@ export class ArchivioFinto implements ArchivioEsecuzioni, ArchivioRicerchePerTem
   async fontiDaControllare() {
     return this.fonti;
   }
+  async temiDaControllare() {
+    return this.temiConId.map((t) => ({ ...t, ultimaPartitaIl: this.ultimaPartitaDi(t.id) }));
+  }
+  async ultimaGeneralePartitaIl() {
+    return this.ultimaPartitaDi(null);
+  }
+  // Avvio dell'ultima Ricerca per Tema partita davvero (non saltata per tetto).
+  private ultimaPartitaDi(temaId: number | null) {
+    const partite = this.ricerche.filter((r) => r.tipo === "per_tema" && r.temaId === temaId && r.esito !== "saltata_per_tetto");
+    return partite.length === 0 ? null : new Date(Math.max(...partite.map((r) => r.avviataIl.getTime())));
+  }
   // Come il DB: l'esecuzione non si apre se c'è una Ricerca in corso avviata
   // dopo bloccanteDal.
   async apriEsecuzione({ avviataIl, daAvviare, saltate, bloccanteDal }: NuovaEsecuzione) {
@@ -56,13 +67,24 @@ export class ArchivioFinto implements ArchivioEsecuzioni, ArchivioRicerchePerTem
       const inCorsoDal = new Date(Math.max(...bloccanti.map((r) => r.avviataIl.getTime())));
       return { esito: "bloccata" as const, inCorsoDal };
     }
-    const registra = (fonteId: number, esito: EsitoRicerca) => {
+    const registra = (riferimento: RiferimentoRicerca, esito: EsitoRicerca) => {
       const id = this.ricerche.length + 1;
-      this.ricerche.push({ id, fonteId, avviataIl, parallelRunId: null, esito, errore: null, notizieCreate: 0, attiCreati: 0 });
-      return { fonteId, ricercaId: id };
+      this.ricerche.push({
+        id,
+        tipo: riferimento.tipo === "fonte" ? "per_fonte" : "per_tema",
+        fonteId: riferimento.tipo === "fonte" ? riferimento.id : null,
+        temaId: riferimento.tipo === "tema" ? riferimento.id : null,
+        avviataIl,
+        parallelRunId: null,
+        esito,
+        errore: null,
+        notizieCreate: 0,
+        attiCreati: 0,
+      });
+      return { riferimento, ricercaId: id };
     };
-    const ricerche = daAvviare.map((fonteId) => registra(fonteId, "in_corso"));
-    for (const fonteId of saltate) registra(fonteId, "saltata_per_tetto");
+    const ricerche = daAvviare.map((r) => registra(r, "in_corso"));
+    for (const r of saltate) registra(r, "saltata_per_tetto");
     return { esito: "aperta" as const, ricerche };
   }
   async chiudiRicercheScadute(avviatePrima: Date, errore: string) {
@@ -78,17 +100,6 @@ export class ArchivioFinto implements ArchivioEsecuzioni, ArchivioRicerchePerTem
   }
   async ultimaRicercaRiuscitaPerTema(temaId: number | null) {
     return this.ultimaRiuscitaTema.get(temaId) ?? null;
-  }
-  async temiDaCercare() {
-    return this.temiConId;
-  }
-  async registraRicerchePerTema(avviataIl: Date, temaIds: (number | null)[]) {
-    return temaIds.map((temaId) => {
-      const id = this.ricerche.length + 1;
-      this.ricerche.push({ id, fonteId: null, avviataIl, parallelRunId: null, esito: "in_corso", errore: null, notizieCreate: 0, attiCreati: 0 });
-      this.temiRicerca.set(id, temaId);
-      return { temaId, ricercaId: id };
-    });
   }
   async assegnaRun(ricercaId: number, runId: string) {
     const r = this.ricerche.find((x) => x.id === ricercaId);
@@ -210,10 +221,4 @@ export function dipendenze(tetto = 20) {
     tetto,
   };
   return { archivio, client, deps };
-}
-
-export function dipendenzePerTema() {
-  const { archivio, client, deps } = dipendenze();
-  const depsTema: DipendenzeRicerchePerTema = { archivio, client, urlWebhook: deps.urlWebhook, ora: deps.ora };
-  return { archivio, client, deps: depsTema };
 }

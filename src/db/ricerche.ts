@@ -1,12 +1,13 @@
-import { and, asc, desc, eq, gt, gte, inArray, isNull, lt, max, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, inArray, isNull, lt, max, ne, sql } from "drizzle-orm";
 import { db } from "./index";
 import { fontiDaControllare } from "./fonti";
 import { attoNormativo, chiaveNomeFonte, esecuzioneRicerca, fonte, settore, tema } from "./schema";
-import type { ArchivioRicerchePerTema } from "@/lib/ricerca-tema";
 import type {
   ArchivioEsecuzioni,
   AperturaEsecuzione,
   NuovaEsecuzione,
+  RiferimentoRicerca,
+  TemaDaControllare,
   UltimaEsecuzione,
 } from "@/lib/esecuzione";
 import type { AttoDaCreare } from "@/lib/atti-nuovi";
@@ -56,33 +57,28 @@ export async function ultimaRicercaRiuscitaPerTema(temaId: number | null): Promi
 }
 
 // Le Ricerche dell'ultima esecuzione, cioè quelle con l'avvio più recente
-// (un'esecuzione le registra tutte con lo stesso avviata_il), per nome della
-// Fonte. null se non è mai partita una Ricerca.
+// (un'esecuzione le registra tutte con lo stesso avviata_il): per Fonte e per
+// Tema, con il nome della Fonte o del Tema. null se non è mai partita una
+// Ricerca. Per le sole Ricerche per Fonte, vedi le query della pagina Fonti.
 export async function ultimaEsecuzione(): Promise<UltimaEsecuzione | null> {
   const righe = await db
     .select({
       avviataIl: esecuzioneRicerca.avviataIl,
-      fonte: fonte.nome,
+      tipo: esecuzioneRicerca.tipo,
+      fonte: sql<string | null>`coalesce(${fonte.nome}, ${tema.nome})`,
       esito: esecuzioneRicerca.esito,
       notizieCreate: esecuzioneRicerca.notizieCreate,
       attiCreati: esecuzioneRicerca.attiCreati,
     })
     .from(esecuzioneRicerca)
     .leftJoin(fonte, eq(fonte.id, esecuzioneRicerca.fonteId))
-    .where(
-      and(
-        eq(esecuzioneRicerca.tipo, "per_fonte"),
-        eq(
-          esecuzioneRicerca.avviataIl,
-          db.select({ il: max(esecuzioneRicerca.avviataIl) }).from(esecuzioneRicerca).where(eq(esecuzioneRicerca.tipo, "per_fonte")),
-        ),
-      ),
-    )
-    .orderBy(asc(chiaveNomeFonte(fonte.nome)), asc(esecuzioneRicerca.id));
+    .leftJoin(tema, eq(tema.id, esecuzioneRicerca.temaId))
+    .where(eq(esecuzioneRicerca.avviataIl, db.select({ il: max(esecuzioneRicerca.avviataIl) }).from(esecuzioneRicerca)))
+    .orderBy(asc(esecuzioneRicerca.tipo), asc(chiaveNomeFonte(fonte.nome)), asc(esecuzioneRicerca.id));
   if (righe.length === 0) return null;
   return {
     avviataIl: righe[0].avviataIl,
-    ricerche: righe.map(({ fonte, esito, notizieCreate, attiCreati }) => ({ fonte, esito, notizieCreate, attiCreati })),
+    ricerche: righe.map(({ tipo, fonte, esito, notizieCreate, attiCreati }) => ({ tipo, fonte, esito, notizieCreate, attiCreati })),
   };
 }
 
@@ -288,23 +284,26 @@ async function apriEsecuzione({
   saltate,
   bloccanteDal,
 }: NuovaEsecuzione): Promise<AperturaEsecuzione> {
-  const righe = [
-    ...daAvviare.map((fonteId) => ({ fonte_id: fonteId, esito: "in_corso" })),
-    ...saltate.map((fonteId) => ({ fonte_id: fonteId, esito: "saltata_per_tetto" })),
-  ];
+  const riga = (r: RiferimentoRicerca, esito: string) => ({
+    tipo: r.tipo === "fonte" ? "per_fonte" : "per_tema",
+    fonte_id: r.tipo === "fonte" ? r.id : null,
+    tema_id: r.tipo === "tema" ? r.id : null,
+    esito,
+  });
+  const righe = [...daAvviare.map((r) => riga(r, "in_corso")), ...saltate.map((r) => riga(r, "saltata_per_tetto"))];
   const avviata = avviataIl.toISOString();
   const bloccanti = and(eq(esecuzioneRicerca.esito, "in_corso"), gt(esecuzioneRicerca.avviataIl, bloccanteDal));
   const [, registrate, [bloccante]] = await db.batch([
     db.execute(sql`SELECT pg_advisory_xact_lock(hashtext('esg-agent:avvio-esecuzione'))`),
-    db.execute<{ id: number; fonte_id: number; esito: string }>(sql`
-      INSERT INTO esecuzione_ricerca (tipo, fonte_id, avviata_il, esito, terminata_il)
-      SELECT 'per_fonte', r.fonte_id, ${avviata}::timestamp, r.esito,
+    db.execute<{ id: number; tipo: string; fonte_id: number | null; tema_id: number | null; esito: string }>(sql`
+      INSERT INTO esecuzione_ricerca (tipo, fonte_id, tema_id, avviata_il, esito, terminata_il)
+      SELECT r.tipo, r.fonte_id, r.tema_id, ${avviata}::timestamp, r.esito,
         CASE WHEN r.esito = 'saltata_per_tetto' THEN ${avviata}::timestamp END
-      FROM jsonb_to_recordset(${JSON.stringify(righe)}::jsonb) AS r(fonte_id int, esito esito_ricerca)
+      FROM jsonb_to_recordset(${JSON.stringify(righe)}::jsonb) AS r(tipo tipo_ricerca, fonte_id int, tema_id int, esito esito_ricerca)
       WHERE NOT EXISTS (SELECT 1 FROM ${esecuzioneRicerca} WHERE ${bloccanti})
-      RETURNING id, fonte_id, esito
+      RETURNING id, tipo, fonte_id, tema_id, esito
     `),
-    db.select({ il: max(esecuzioneRicerca.avviataIl) }).from(esecuzioneRicerca).where(bloccanti),
+    db.select({ il: max(esecuzioneRicerca.avviataIl).as("il") }).from(esecuzioneRicerca).where(bloccanti),
   ]);
   // Le righe da registrare non sono mai vuote: se non ne è entrata nessuna,
   // un'altra Esecuzione è in corso.
@@ -313,34 +312,56 @@ async function apriEsecuzione({
     esito: "aperta",
     ricerche: registrate.rows
       .filter((r) => r.esito === "in_corso")
-      .map((r) => ({ fonteId: Number(r.fonte_id), ricercaId: Number(r.id) })),
+      .map((r) => ({
+        riferimento:
+          r.fonte_id !== null
+            ? { tipo: "fonte" as const, id: Number(r.fonte_id) }
+            : r.tema_id !== null
+              ? { tipo: "tema" as const, id: Number(r.tema_id) }
+              : { tipo: "generale" as const },
+        ricercaId: Number(r.id),
+      })),
   };
 }
 
-export const archivioRicerche: ArchivioEsecuzioni & ArchivioRicerchePerTema = {
+// I Temi monitorati con l'avvio dell'ultima Ricerca partita davvero (non
+// saltata per tetto), come per le Fonti.
+async function temiDaControllare(): Promise<TemaDaControllare[]> {
+  const ultimaPartita = db
+    .select({ temaId: esecuzioneRicerca.temaId, il: max(esecuzioneRicerca.avviataIl).as("ultimaPartitaIl") })
+    .from(esecuzioneRicerca)
+    .where(and(eq(esecuzioneRicerca.tipo, "per_tema"), ne(esecuzioneRicerca.esito, "saltata_per_tetto")))
+    .groupBy(esecuzioneRicerca.temaId)
+    .as("ultima_partita");
+  const [temi] = await db.batch([
+    db
+      .select({ id: tema.id, nome: tema.nome, ultimaPartitaIl: ultimaPartita.il })
+      .from(tema)
+      .leftJoin(ultimaPartita, eq(ultimaPartita.temaId, tema.id))
+      .where(eq(tema.monitorato, true))
+      .orderBy(asc(tema.nome), asc(tema.id)),
+  ]);
+  return temi;
+}
+
+async function ultimaGeneralePartitaIl(): Promise<Date | null> {
+  const [[riga]] = await db.batch([
+    db
+      .select({ il: max(esecuzioneRicerca.avviataIl).as("il") })
+      .from(esecuzioneRicerca)
+      .where(and(eq(esecuzioneRicerca.tipo, "per_tema"), isNull(esecuzioneRicerca.temaId), ne(esecuzioneRicerca.esito, "saltata_per_tetto"))),
+  ]);
+  return riga?.il ?? null;
+}
+
+export const archivioRicerche: ArchivioEsecuzioni = {
   async ultimaRicercaRiuscitaPerTema(temaId) {
     return (await ultimaRicercaRiuscitaPerTema(temaId))?.avviataIl ?? null;
   },
 
-  async temiDaCercare() {
-    return db.select({ id: tema.id, nome: tema.nome }).from(tema).where(eq(tema.monitorato, true)).orderBy(asc(tema.nome));
-  },
-
-  // Il cast ::integer serve: con il driver HTTP i parametri nel VALUES raw
-  // arrivano come testo.
-  async registraRicerchePerTema(avviataIl, temaIds) {
-    if (temaIds.length === 0) return [];
-    const righe = temaIds.map((temaId) => ({ tema_id: temaId }));
-    const { rows } = await db.execute<{ id: number; tema_id: number | null }>(sql`
-      INSERT INTO esecuzione_ricerca (tipo, tema_id, avviata_il, esito)
-      SELECT 'per_tema', r.tema_id, ${avviataIl.toISOString()}::timestamp, 'in_corso'
-      FROM jsonb_to_recordset(${JSON.stringify(righe)}::jsonb) AS r(tema_id int)
-      RETURNING id, tema_id
-    `);
-    return rows.map((r) => ({ temaId: r.tema_id === null ? null : Number(r.tema_id), ricercaId: Number(r.id) }));
-  },
-
   fontiDaControllare,
+  temiDaControllare,
+  ultimaGeneralePartitaIl,
   apriEsecuzione,
 
   async chiudiRicercheScadute(avviatePrima, errore) {

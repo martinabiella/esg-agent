@@ -7,7 +7,6 @@
 import { VERSIONE_OUTPUT, schemaOutputParallel } from "./output-ricerca";
 import type { RichiestaTaskRun } from "./parallel";
 import {
-  type ArchivioRicerche,
   type DipendenzeRicerca,
   type EsitoAvvio,
   PROCESSORE,
@@ -83,45 +82,3 @@ export async function avviaRicercaPerTema(
 }
 
 export type TemaDaCercare = { id: number; nome: string };
-
-export interface ArchivioRicerchePerTema extends ArchivioRicerche {
-  // Solo i Temi monitorati.
-  temiDaCercare(): Promise<TemaDaCercare[]>;
-  // Registra le Ricerche per Tema in corso, tutte con lo stesso avviata_il;
-  // null = la Ricerca generale. Restituisce l'id di ciascuna.
-  registraRicerchePerTema(
-    avviataIl: Date,
-    temaIds: (number | null)[],
-  ): Promise<{ temaId: number | null; ricercaId: number }[]>;
-}
-
-export type DipendenzeRicerchePerTema = Omit<DipendenzeRicerca, "archivio"> & { archivio: ArchivioRicerchePerTema };
-
-export type EsitoAvvioPerTema = { avviate: number; fallite: number };
-
-const ERRORE_IMPREVISTO = "Errore imprevisto: la Ricerca non è partita.";
-
-// Una Ricerca per ciascun Tema esistente più quella generale (N+1). Un Tema
-// nuovo entra da solo. Una dopo l'altra: l'errore di una non ferma le altre.
-export async function avviaRicerchePerTema(deps: DipendenzeRicerchePerTema): Promise<EsitoAvvioPerTema> {
-  void deps.urlWebhook;
-  const avviataIl = deps.ora();
-  const temi = await deps.archivio.temiDaCercare();
-  const registrate = await deps.archivio.registraRicerchePerTema(avviataIl, [...temi.map((t) => t.id), null]);
-  let fallite = 0;
-  for (const { temaId, ricercaId } of registrate) {
-    const tema = temaId === null ? undefined : temi.find((t) => t.id === temaId);
-    const soggetto: SoggettoRicerca = tema ? { tipo: "tema", ...tema } : { tipo: "generale" };
-    try {
-      const avvio = await avviaRicercaPerTema(soggetto, { id: ricercaId, avviataIl }, deps);
-      if (avvio.esito === "fallita") fallite++;
-    } catch (e) {
-      console.error(`Ricerca ${ricercaId} per ${etichetta(soggetto)} non avviata`, e);
-      fallite++;
-      await deps.archivio.segnaFallita(ricercaId, ERRORE_IMPREVISTO).catch((errore: unknown) => {
-        console.error(`Ricerca ${ricercaId} non segnata come fallita`, errore);
-      });
-    }
-  }
-  return { avviate: registrate.length - fallite, fallite };
-}
