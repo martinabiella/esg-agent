@@ -87,3 +87,28 @@ test("temiDaControllare e ultimaGeneralePartitaIl: solo i Temi monitorati, con l
   );
   assert.equal((await archivioRicerche.ultimaGeneralePartitaIl())?.getTime(), comeLetta("2026-11-12T06:00:00Z").getTime());
 });
+
+test("completaRicerca: la conferma vale solo se lo Stato nel database è ancora quello attestato", async (t) => {
+  const postgres = await postgresDiProva(t);
+  const { archivioRicerche } = await import("./ricerche");
+  await postgres.exec(`
+    INSERT INTO fonte (id, nome, url, tipo) VALUES (1, 'EUR-Lex', 'https://eur-lex.europa.eu/', 'ufficiale');
+    INSERT INTO atto_normativo (id, titolo, giurisdizione, tipo, stato, provenienza_contenuti, criteri_confermati, tutti_i_settori)
+    VALUES (1, 'Regolamento', 'ue', 'regolamento', 'modificato', 'agente', false, true);
+  `);
+  const apertura = await archivioRicerche.apriEsecuzione({
+    avviataIl: AVVIO,
+    daAvviare: [{ tipo: "fonte", id: 1 }],
+    saltate: [],
+    bloccanteDal: DUE_ORE_PRIMA,
+  });
+  assert.equal(apertura.esito, "aperta");
+  if (apertura.esito !== "aperta") return;
+  const confermatoIl = async () =>
+    ((await postgres.query(`SELECT stato_confermato_il FROM atto_normativo WHERE id = 1`)).rows[0] as Record<string, unknown>).stato_confermato_il;
+
+  // Lo Stato attestato era «in_vigore», ma tra lettura e scrittura è cambiato.
+  await archivioRicerche.completaRicerca(apertura.ricerche[0].ricercaId, [], [], [], [{ attoId: 1, stato: "in_vigore" }]);
+
+  assert.equal(await confermatoIl(), null);
+});

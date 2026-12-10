@@ -3,10 +3,10 @@
 
 import type { AttoDaCreare } from "./atti-nuovi";
 import { type AttoCatalogo, chiaveAtto } from "./atto-citato";
-import type { CambioApplicato, StatoAtto } from "./cambi-di-stato";
+import type { CambioApplicato, StatoAtto, StatoConfermato } from "./cambi-di-stato";
 import type { ArchivioEsecuzioni, DipendenzeEsecuzione, FonteDaControllare, NuovaEsecuzione, RiferimentoRicerca } from "./esecuzione";
 import type { ClientParallel, RichiestaTaskRun, RisultatoTaskRun } from "./parallel";
-import type { EsitoRicerca, NotiziaDaSalvare, SettoreConDescrizione } from "./ricerca-fonte";
+import { type EsitoRicerca, type NotiziaDaSalvare, type SettoreConDescrizione, dominio } from "./ricerca-fonte";
 
 export const ORA = new Date("2026-11-19T06:00:00Z");
 
@@ -122,6 +122,9 @@ export class ArchivioFinto implements ArchivioEsecuzioni {
   async ambito() {
     return this.ambitoMonitorato;
   }
+  async dominiFonti() {
+    return this.fonti.map((f) => dominio(f.url));
+  }
   async nomiTemi() {
     return this.temi;
   }
@@ -131,7 +134,7 @@ export class ArchivioFinto implements ArchivioEsecuzioni {
   // i Temi nuovi si creano senza distinguere le maiuscole; i Settori mai.
   // I cambi di Stato valgono solo per Atti non Non rilevanti né abrogati, con data
   // successiva all'ultima dello storico; le voci identiche non si duplicano.
-  async completaRicerca(id: number, notizie: NotiziaDaSalvare[], atti: AttoDaCreare[], cambi: CambioApplicato[] = [], conferme: number[] = []) {
+  async completaRicerca(id: number, notizie: NotiziaDaSalvare[], atti: AttoDaCreare[], cambi: CambioApplicato[] = [], conferme: StatoConfermato[] = []) {
     const r = this.ricerche.find((x) => x.id === id);
     if (!r || r.esito !== "in_corso") return null;
 
@@ -176,10 +179,11 @@ export class ArchivioFinto implements ArchivioEsecuzioni {
       this.statoConfermatoIl.set(c.attoId, ORA);
       cambiDiStato++;
     }
-    for (const attoId of conferme) {
+    for (const { attoId, stato: attestato } of conferme) {
       const stato = this.stati.find((s) => s.attoId === attoId);
       const atto = this.atti.find((a) => a.id === attoId);
-      if (stato && atto && !atto.nonRilevante && stato.stato !== "abrogato") this.statoConfermatoIl.set(attoId, ORA);
+      // Come il DB: conferma solo se lo Stato attuale è quello attestato.
+      if (stato && atto && !atto.nonRilevante && stato.stato !== "abrogato" && stato.stato === attestato) this.statoConfermatoIl.set(attoId, ORA);
     }
     Object.assign(r, { esito: "completata", notizieCreate: nuove.length, attiCreati: nuoviAtti.length });
     return { notizieCreate: nuove.length, attiCreati: nuoviAtti.length, cambiDiStato };

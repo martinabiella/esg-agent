@@ -1,3 +1,4 @@
+import { dominio } from "@/lib/ricerca-fonte";
 import { and, asc, desc, eq, gt, gte, inArray, isNull, lt, max, ne, sql } from "drizzle-orm";
 import { db } from "./index";
 import { fontiDaControllare } from "./fonti";
@@ -11,7 +12,7 @@ import type {
   UltimaEsecuzione,
 } from "@/lib/esecuzione";
 import type { AttoDaCreare } from "@/lib/atti-nuovi";
-import type { CambioApplicato } from "@/lib/cambi-di-stato";
+import type { CambioApplicato, StatoConfermato } from "@/lib/cambi-di-stato";
 import type { NotiziaDaSalvare } from "@/lib/ricerca-fonte";
 
 export type Ricerca = typeof esecuzioneRicerca.$inferSelect;
@@ -102,8 +103,9 @@ async function completaRicerca(
   notizie: NotiziaDaSalvare[],
   atti: AttoDaCreare[],
   cambi: CambioApplicato[],
-  conferme: number[],
+  conferme: StatoConfermato[],
 ) {
+  const righeConferme = conferme.map((c) => ({ atto_id: c.attoId, stato: c.stato }));
   const righeCambi = cambi.map((c) => ({ atto_id: c.attoId, stato: c.stato, data: c.data }));
   const righe = notizie.map((n) => ({
     titolo: n.titolo,
@@ -158,8 +160,10 @@ async function completaRicerca(
     ), stato_confermato AS (
       UPDATE atto_normativo a
       SET stato_confermato_il = now()
-      FROM (SELECT DISTINCT (j.value)::int AS atto_id FROM jsonb_array_elements_text(${JSON.stringify(conferme)}::jsonb) AS j) c
-      WHERE a.id = c.atto_id AND NOT a.non_rilevante AND a.stato <> 'abrogato'
+      FROM (
+        SELECT DISTINCT atto_id, stato FROM jsonb_to_recordset(${JSON.stringify(righeConferme)}::jsonb) AS j(atto_id int, stato stato)
+      ) c
+      WHERE a.id = c.atto_id AND a.stato = c.stato AND NOT a.non_rilevante AND a.stato <> 'abrogato'
         AND a.id NOT IN (SELECT atto_id FROM cambi_validi)
         AND EXISTS (SELECT 1 FROM ricerca_bloccata)
       RETURNING a.id
@@ -246,7 +250,7 @@ async function completaRicerca(
     WHERE id IN (SELECT id FROM ricerca_bloccata)
     RETURNING notizie_create, atti_creati, (SELECT count(*) FROM stato_aggiornato) AS cambi_di_stato
   `);
-  const attiDaBloccare = [...new Set([...cambi.map((c) => c.attoId), ...conferme])];
+  const attiDaBloccare = [...new Set([...cambi.map((c) => c.attoId), ...conferme.map((c) => c.attoId)])];
   // In READ COMMITTED il lock deve essere un'istruzione separata: dopo un'attesa
   // l'istruzione successiva legge anche lo storico appena salvato dall'altro writer.
   const lock = [
@@ -424,6 +428,10 @@ export const archivioRicerche: ArchivioEsecuzioni = {
 
   async ambito() {
     return (await db.select({ nome: tema.nome }).from(tema).where(eq(tema.monitorato, true)).orderBy(asc(tema.nome))).map((t) => t.nome);
+  },
+
+  async dominiFonti() {
+    return [...new Set((await db.select({ url: fonte.url }).from(fonte)).map((f) => dominio(f.url)))];
   },
 
   async nomiTemi() {

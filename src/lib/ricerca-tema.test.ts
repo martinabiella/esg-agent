@@ -240,7 +240,7 @@ test("ambito: senza Temi monitorati la Ricerca per Fonte non ha filtro", async (
   assert.equal(client.richieste[0].input.includes("Ambito:"), false);
 });
 
-test("ambito: la Ricerca generale resta dentro l'ambito, quella per Tema cerca solo il suo Tema", async () => {
+test("ambito: la Ricerca generale non è limitata ai Temi monitorati, quella per Tema cerca solo il suo Tema", async () => {
   const { archivio, client, deps } = conTemi(["Pesca sostenibile"]);
   archivio.ambitoMonitorato = ["Pesca sostenibile"];
 
@@ -248,5 +248,101 @@ test("ambito: la Ricerca generale resta dentro l'ambito, quella per Tema cerca s
 
   assert.ok(client.richieste[0].input.includes("sul tema «Pesca sostenibile»"));
   assert.equal(client.richieste[0].input.includes("Ambito:"), false);
-  assert.match(client.richieste[1].input, /Ambito: .*Pesca sostenibile/);
+  assert.equal(client.richieste[1].input.includes("Ambito:"), false);
+});
+
+test("ambito: la Ricerca per Fonte non limita i cambi di Stato agli Atti dei Temi monitorati", async () => {
+  const { archivio, client, deps } = dipendenze();
+  archivio.fonti = [{ id: 1, nome: "EUR-Lex", url: "https://eur-lex.europa.eu/", tipo: "ufficiale", ultimaPartitaIl: null }];
+  archivio.ambitoMonitorato = ["Pesca sostenibile"];
+
+  await avviaEsecuzione(deps);
+
+  assert.match(client.richieste[0].input, /Il limite non vale per cambi_di_stato/);
+});
+
+test("fonte ufficiale: il prompt chiede lo Stato attuale in atti_candidati, quella editoriale no", async () => {
+  const { archivio, client, deps } = dipendenze();
+  archivio.fonti = [
+    { id: 1, nome: "EUR-Lex", url: "https://eur-lex.europa.eu/", tipo: "ufficiale", ultimaPartitaIl: null },
+    { id: 2, nome: "Rivista", url: "https://rivista-esempio.it/", tipo: "editoriale", ultimaPartitaIl: null },
+  ];
+
+  await avviaEsecuzione(deps);
+
+  assert.match(client.richieste[0].input, /quello attuale dell'atto secondo questa fonte/);
+  assert.equal(client.richieste[1].input.includes("quello attuale dell'atto secondo questa fonte"), false);
+});
+
+async function fonteUfficiale(contenuto: unknown) {
+  const ambiente = await trovato({ notizie: [] });
+  ambiente.archivio.atti = [
+    { id: 1, titolo: "Regolamento imballaggi", identificativoUfficiale: "32025R0040", giurisdizione: "ue", nonRilevante: false },
+  ];
+  ambiente.archivio.stati = [{ attoId: 1, stato: "in_vigore", ultimaDataStato: "2025-01-01" }];
+  ambiente.archivio.ricerche.push({
+    id: 99, tipo: "per_fonte", temaId: null, fonteId: 1, avviataIl: ORA, parallelRunId: "trun_fonte", esito: "in_corso", errore: null, notizieCreate: 0, attiCreati: 0,
+  });
+  ambiente.client.risultati.set("trun_fonte", {
+    metadata: { fonte_id: 1, fonte_nome: "EUR-Lex", fonte_tipo: "ufficiale", versione_schema: 3 },
+    contenuto,
+  });
+  return ambiente;
+}
+
+test("webhook: una Fonte ufficiale che attesta lo Stato attuale in atti_candidati conferma l'Atto, senza cambi di Stato", async () => {
+  const { archivio, deps } = await fonteUfficiale({ notizie: [], atti_candidati: [candidato()] });
+
+  const esito = await elaboraWebhook(evento("trun_fonte"), deps);
+
+  assert.equal(esito.esito === "completata" && esito.cambiDiStato, 0);
+  assert.deepEqual(archivio.statoConfermatoIl.get(1), ORA);
+});
+
+test("webhook: un candidato con uno Stato diverso dall'attuale non conferma l'Atto", async () => {
+  const { archivio, deps } = await fonteUfficiale({ notizie: [], atti_candidati: [{ ...candidato(), stato: "modificato" }] });
+
+  await elaboraWebhook(evento("trun_fonte"), deps);
+
+  assert.equal(archivio.statoConfermatoIl.has(1), false);
+});
+
+test("webhook: una Ricerca per Tema non conferma lo Stato nemmeno con un candidato uguale all'attuale", async () => {
+  const { archivio, deps } = await trovato({ notizie: [], atti_candidati: [candidato()] });
+  archivio.atti = [
+    { id: 1, titolo: "Regolamento imballaggi", identificativoUfficiale: "32025R0040", giurisdizione: "ue", nonRilevante: false },
+  ];
+  archivio.stati = [{ attoId: 1, stato: "in_vigore", ultimaDataStato: "2025-01-01" }];
+
+  await elaboraWebhook(evento("trun_1"), deps);
+
+  assert.equal(archivio.statoConfermatoIl.has(1), false);
+});
+
+// ---- Le Ricerche per Tema non riportano le Fonti censite ----
+
+test("avvio: la Ricerca per Tema dichiara nel prompt i siti delle Fonti censite", async () => {
+  const { archivio, client, deps } = conTemi(["Clima"]);
+  archivio.fonti = [{ id: 1, nome: "EUR-Lex", url: "https://www.eur-lex.europa.eu/it/", tipo: "ufficiale", ultimaPartitaIl: null }];
+
+  await avviaEsecuzione(deps);
+
+  const perTema = client.richieste.find((r) => r.metadata.tema_id === 1);
+  assert.ok(perTema?.input.includes("tranne i siti già monitorati a parte (eur-lex.europa.eu)"));
+});
+
+test("webhook: una Notizia di una Fonte censita trovata da una Ricerca per Tema si scarta", async () => {
+  const { archivio, deps } = await trovato({
+    notizie: [
+      notizia({ url: "https://eur-lex.europa.eu/inedito", atti_citati: [] }),
+      notizia({ url: "https://rivista-esempio.it/altra", atti_citati: [] }),
+    ],
+  });
+  archivio.fonti = [{ id: 1, nome: "EUR-Lex", url: "https://eur-lex.europa.eu/", tipo: "ufficiale", ultimaPartitaIl: null }];
+
+  const esito = await elaboraWebhook(evento("trun_1"), deps);
+
+  assert.equal(esito.esito === "completata" && esito.notizieCreate, 1);
+  assert.equal(esito.esito === "completata" && esito.notizieScartate, 1);
+  assert.deepEqual(archivio.notizie.map((n) => n.url), ["https://rivista-esempio.it/altra"]);
 });
