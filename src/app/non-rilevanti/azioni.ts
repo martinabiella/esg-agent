@@ -16,7 +16,8 @@ export async function ripristinaAttoAzione(_stato: StatoRipristino, formData: Fo
     throw e;
   }
   const id = idIntero(formData.get("id"));
-  if (id === null || !(await ripristinaAtto(id))) {
+  if (id === null) return { errore: "Richiesta non valida: aggiorna la pagina." };
+  if (!(await ripristinaAtto(id))) {
     return { errore: "L'Atto non è più tra i Non rilevanti: aggiorna la pagina." };
   }
   // L'Atto torna in Normative, Panoramica, Settori e Clienti: si rinnova tutto il sito.

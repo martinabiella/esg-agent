@@ -28,7 +28,8 @@ test("elencoNonRilevanti: solo gli Atti Non rilevanti, in ordine di titolo", asy
 test("elencoNonRilevanti: senza Atti Non rilevanti la lista è vuota", async (t) => {
   const postgres = await postgresDiProva(t);
   const { elencoNonRilevanti } = await import("./non-rilevanti");
-  await postgres.exec(ATTI.replace(/true\)/g, "false)").replace("true)", "false)"));
+  await postgres.exec(ATTI);
+  await postgres.exec(`UPDATE atto_normativo SET non_rilevante = false`);
   assert.deepEqual(await elencoNonRilevanti(), []);
 });
 
