@@ -8,6 +8,9 @@ import {
   type FonteDaControllare,
   type RicercaCandidata,
   avviaEsecuzione,
+  candidataFonte,
+  candidataGenerale,
+  candidataTema,
   esitoEsecuzione,
   scegliRicerche,
   tettoRicerche,
@@ -25,17 +28,13 @@ function fonte(id: number, tipo: FonteDaControllare["tipo"], ultimaPartitaIl: st
 
 // ---- Tetto e priorità ----
 
-const candidate = (fonti: FonteDaControllare[]): RicercaCandidata[] => fonti.map((f) => ({ genere: "fonte", fonte: f }));
-const tema = (id: number, ultimaPartitaIl: string | null): RicercaCandidata => ({
-  genere: "tema",
-  tema: { id, nome: `Tema ${id}`, ultimaPartitaIl: ultimaPartitaIl === null ? null : new Date(ultimaPartitaIl) },
-});
-const generale = (ultimaPartitaIl: string | null): RicercaCandidata => ({
-  genere: "generale",
-  ultimaPartitaIl: ultimaPartitaIl === null ? null : new Date(ultimaPartitaIl),
-});
+const candidate = (fonti: FonteDaControllare[]): RicercaCandidata[] => fonti.map(candidataFonte);
+const tema = (id: number, ultimaPartitaIl: string | null): RicercaCandidata =>
+  candidataTema({ id, nome: `Tema ${id}`, ultimaPartitaIl: ultimaPartitaIl === null ? null : new Date(ultimaPartitaIl) });
+const generale = (): RicercaCandidata => candidataGenerale();
 // Id per riconoscere le Ricerche: f1 = Fonte 1, t1 = Tema 1, g = generale.
-const sigla = (r: RicercaCandidata) => (r.genere === "fonte" ? `f${r.fonte.id}` : r.genere === "tema" ? `t${r.tema.id}` : "g");
+const sigla = (r: RicercaCandidata) =>
+  r.riferimento.tipo === "generale" ? "g" : `${r.riferimento.tipo === "fonte" ? "f" : "t"}${r.riferimento.id}`;
 
 test("scegliRicerche: oltre il tetto partono prima le Fonti ufficiali, le altre sono saltate", () => {
   const fonti = [
@@ -72,9 +71,9 @@ test("scegliRicerche: entro il tetto partono tutte", () => {
   assert.deepEqual(scelta.saltate, []);
 });
 
-test("scegliRicerche: dopo le Fonti ufficiali e le editoriali vengono i Temi e per ultima la Ricerca generale", () => {
+test("scegliRicerche: dopo le Fonti ufficiali e le editoriali viene la Ricerca generale, poi i Temi", () => {
   const ricerche = [
-    generale(null),
+    generale(),
     tema(1, null),
     ...candidate([fonte(1, "editoriale", null), fonte(2, "ufficiale", null)]),
     tema(2, null),
@@ -82,8 +81,8 @@ test("scegliRicerche: dopo le Fonti ufficiali e le editoriali vengono i Temi e p
 
   const scelta = scegliRicerche(ricerche, 4);
 
-  assert.deepEqual(scelta.daAvviare.map(sigla), ["f2", "f1", "t1", "t2"]);
-  assert.deepEqual(scelta.saltate.map(sigla), ["g"]);
+  assert.deepEqual(scelta.daAvviare.map(sigla), ["f2", "f1", "g", "t1"]);
+  assert.deepEqual(scelta.saltate.map(sigla), ["t2"]);
 });
 
 test("scegliRicerche: fra i Temi prima quelli mai partiti, poi i partiti meno di recente", () => {
@@ -100,9 +99,9 @@ test("tettoRicerche: il valore di TETTO_RICERCHE, se è un intero positivo", () 
   assert.equal(tettoRicerche(" 35 "), 35);
 });
 
-test("tettoRicerche: 22 se la variabile manca o non è valida", () => {
+test("tettoRicerche: 20 se la variabile manca o non è valida", () => {
   for (const valore of [undefined, "", "  ", "zero", "0", "-3", "4.5", "12 Fonti"]) {
-    assert.equal(tettoRicerche(valore), 22, `valore ${JSON.stringify(valore)}`);
+    assert.equal(tettoRicerche(valore), 20, `valore ${JSON.stringify(valore)}`);
   }
 });
 
@@ -221,14 +220,6 @@ test("avviaEsecuzione: una Ricerca in corso da più di 2 ore non blocca un nuovo
   );
 });
 
-test("avviaEsecuzione: senza Fonti non registra nulla", async () => {
-  const { archivio, client, deps } = dipendenze();
-
-  assert.deepEqual(await avviaEsecuzione(deps), { esito: "nessuna_fonte" });
-  assert.deepEqual(archivio.ricerche, []);
-  assert.deepEqual(client.richieste, []);
-});
-
 test("avviaEsecuzione: dopo 48 ore chiude le Ricerche rimaste senza run Parallel", async () => {
   const { archivio, deps } = dipendenze();
   archivio.fonti = [fonte(1, "ufficiale", null)];
@@ -295,7 +286,7 @@ function conTemi(nomi: string[], tetto = 20) {
 const riepilogo = (archivio: ReturnType<typeof dipendenze>["archivio"]) =>
   archivio.ricerche.map((r) => [r.tipo, r.fonteId, r.temaId, r.esito, r.avviataIl]);
 
-test("avviaEsecuzione: con zero Fonti e almeno un Tema l'esecuzione parte, con la generale per ultima", async () => {
+test("avviaEsecuzione: con zero Fonti e almeno un Tema l'esecuzione parte, con la generale prima dei Temi", async () => {
   const { archivio, client, deps } = conTemi(["Clima"]);
 
   const esito = await avviaEsecuzione(deps);
@@ -303,12 +294,12 @@ test("avviaEsecuzione: con zero Fonti e almeno un Tema l'esecuzione parte, con l
   assert.deepEqual(esito, { esito: "avviata", avviataIl: ORA, avviate: 2, fallite: 0, saltate: 0 });
   assert.equal(client.richieste.length, 2);
   assert.deepEqual(riepilogo(archivio), [
-    ["per_tema", null, 1, "in_corso", ORA],
     ["per_tema", null, null, "in_corso", ORA],
+    ["per_tema", null, 1, "in_corso", ORA],
   ]);
 });
 
-test("avviaEsecuzione: oltre il tetto partono Fonti, poi Temi, poi la generale; le altre sono saltate per tetto con il loro Tema", async () => {
+test("avviaEsecuzione: oltre il tetto partono Fonti, poi la generale, poi i Temi; le altre sono saltate per tetto con il loro Tema", async () => {
   const { archivio, client, deps } = conTemi(["Clima", "Acqua", "Rifiuti"], 4);
   archivio.fonti = [fonte(1, "editoriale", null), fonte(2, "ufficiale", null)];
 
@@ -319,23 +310,23 @@ test("avviaEsecuzione: oltre il tetto partono Fonti, poi Temi, poi la generale; 
   assert.deepEqual(riepilogo(archivio), [
     ["per_fonte", 2, null, "in_corso", ORA],
     ["per_fonte", 1, null, "in_corso", ORA],
+    ["per_tema", null, null, "in_corso", ORA],
     ["per_tema", null, 1, "in_corso", ORA],
-    ["per_tema", null, 2, "in_corso", ORA],
+    ["per_tema", null, 2, "saltata_per_tetto", ORA],
     ["per_tema", null, 3, "saltata_per_tetto", ORA],
-    ["per_tema", null, null, "saltata_per_tetto", ORA],
   ]);
 });
 
 test("avviaEsecuzione: i Temi saltati una settimana passano davanti la successiva", async () => {
-  const { archivio, client, deps } = conTemi(["Clima", "Acqua"], 1);
+  const { archivio, client, deps } = conTemi(["Clima", "Acqua"], 2);
   const prima = new Date(ORA.getTime() - 7 * 24 * ORE(1));
   await avviaEsecuzione({ ...deps, ora: () => prima });
   for (const r of archivio.ricerche) if (r.esito === "in_corso") r.esito = "completata";
 
   await avviaEsecuzione(deps);
 
-  // Prima esecuzione: partito il Tema 1; ora tocca al Tema 2.
-  assert.deepEqual(client.richieste.map((r) => r.metadata.tema_id), [1, 2]);
+  // Parte sempre la generale; prima esecuzione: il Tema 1, ora tocca al Tema 2.
+  assert.deepEqual(client.richieste.flatMap((r) => (r.metadata.tema_id === undefined ? [] : [r.metadata.tema_id])), [1, 2]);
 });
 
 test("avviaEsecuzione: un'esecuzione in corso con sole Ricerche per Tema blocca un nuovo avvio", async () => {
@@ -364,16 +355,18 @@ test("avviaEsecuzione: l'errore di una Ricerca per Tema non ferma le altre", asy
   assert.deepEqual(esito, { esito: "avviata", avviataIl: ORA, avviate: 1, fallite: 2, saltate: 0 });
   assert.deepEqual(
     archivio.ricerche.map((r) => [r.temaId, r.esito]),
-    [[1, "fallita"], [2, "fallita"], [null, "in_corso"]],
+    [[null, "in_corso"], [1, "fallita"], [2, "fallita"]],
   );
 });
 
-test("avviaEsecuzione: senza Fonti né Temi non c'è nulla da cercare e non si registra niente", async () => {
+test("avviaEsecuzione: con zero Fonti e zero Temi parte la sola Ricerca generale", async () => {
   const { archivio, client, deps } = dipendenze();
 
-  assert.deepEqual(await avviaEsecuzione(deps), { esito: "nessuna_fonte" });
-  assert.deepEqual(archivio.ricerche, []);
-  assert.deepEqual(client.richieste, []);
+  const esito = await avviaEsecuzione(deps);
+
+  assert.deepEqual(esito, { esito: "avviata", avviataIl: ORA, avviate: 1, fallite: 0, saltate: 0 });
+  assert.equal(client.richieste.length, 1);
+  assert.deepEqual(archivio.ricerche.map((r) => [r.tipo, r.fonteId, r.temaId, r.esito]), [["per_tema", null, null, "in_corso"]]);
 });
 
 // ---- Esito dell'ultima esecuzione (accanto al pulsante «Avvia ricerca ora») ----

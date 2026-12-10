@@ -55,10 +55,11 @@ test("avvio: per N Temi partono N+1 Ricerche, una per Tema e una generale", asyn
   assert.equal(client.richieste.length, 4);
   assert.deepEqual(
     archivio.ricerche.map((r) => [r.tipo, r.fonteId, r.temaId, r.esito, r.parallelRunId !== null]),
-    [1, 2, 3, null].map((t) => ["per_tema", null, t, "in_corso", true]),
+    [null, 1, 2, 3].map((t) => ["per_tema", null, t, "in_corso", true]),
   );
-  assert.ok(client.richieste[0].input.includes("«Economia circolare»"));
-  assert.ok(client.richieste[3].input.includes("in discussione o appena pubblicata"));
+  // La generale parte prima dei Temi.
+  assert.ok(client.richieste[0].input.includes("in discussione o appena pubblicata"));
+  assert.ok(client.richieste[1].input.includes("«Economia circolare»"));
 });
 
 test("avvio: un Tema nuovo entra nella scoperta senza altro", async () => {
@@ -68,7 +69,7 @@ test("avvio: un Tema nuovo entra nella scoperta senza altro", async () => {
   await avviaEsecuzione(deps);
 
   assert.equal(client.richieste.length, 3);
-  assert.ok(client.richieste[1].input.includes("«Biodiversità»"));
+  assert.ok(client.richieste[2].input.includes("«Biodiversità»"));
 });
 
 test("avvio: nessuna restrizione di dominio, finestra dall'ultima Ricerca riuscita dello stesso Tema", async () => {
@@ -77,11 +78,12 @@ test("avvio: nessuna restrizione di dominio, finestra dall'ultima Ricerca riusci
 
   await avviaEsecuzione(deps);
 
-  assert.deepEqual(client.richieste[0].source_policy, { after_date: "2026-11-12" });
-  assert.deepEqual(client.richieste[1].source_policy, { after_date: "2026-10-20" });
+  // Ordine di avvio: la generale, poi i Temi.
+  assert.deepEqual(client.richieste[0].source_policy, { after_date: "2026-10-20" });
+  assert.deepEqual(client.richieste[1].source_policy, { after_date: "2026-11-12" });
   assert.deepEqual(client.richieste[2].source_policy, { after_date: "2026-10-20" });
-  assert.deepEqual(client.richieste[0].metadata, { tema_id: 1, tema_nome: "Clima", versione_schema: 3 });
-  assert.deepEqual(client.richieste[2].metadata, { tema_nome: "generale", versione_schema: 3 });
+  assert.deepEqual(client.richieste[0].metadata, { tema_nome: "generale", versione_schema: 3 });
+  assert.deepEqual(client.richieste[1].metadata, { tema_id: 1, tema_nome: "Clima", versione_schema: 3 });
 });
 
 test("avvio: se una Ricerca non parte le altre proseguono", async () => {
@@ -91,14 +93,13 @@ test("avvio: se una Ricerca non parte le altre proseguono", async () => {
   const esito = await avviaEsecuzione(deps);
 
   assert.deepEqual(esito, { esito: "avviata", avviataIl: ORA, avviate: 2, fallite: 1, saltate: 0 });
-  assert.equal(archivio.ricerche[0].esito, "fallita");
-  assert.equal(archivio.ricerche[1].esito, "in_corso");
+  assert.deepEqual(archivio.ricerche.map((r) => [r.temaId, r.esito]), [[null, "in_corso"], [1, "fallita"], [2, "in_corso"]]);
 });
 
 async function trovato(contenuto: unknown) {
   const ambiente = conTemi(["Economia circolare"]);
   await avviaEsecuzione(ambiente.deps);
-  // La Ricerca per il Tema 1 è la prima: run trun_1.
+  // La prima Ricerca avviata (la generale, che non ha Fonte): run trun_1.
   ambiente.client.risultati.set("trun_1", { metadata: ambiente.client.richieste[0].metadata, contenuto });
   return ambiente;
 }
@@ -246,7 +247,7 @@ test("ambito: la Ricerca generale non è limitata ai Temi monitorati, quella per
 
   await avviaEsecuzione(deps);
 
-  assert.ok(client.richieste[0].input.includes("sul tema «Pesca sostenibile»"));
+  assert.ok(client.richieste[1].input.includes("sul tema «Pesca sostenibile»"));
   assert.equal(client.richieste[0].input.includes("Ambito:"), false);
   assert.equal(client.richieste[1].input.includes("Ambito:"), false);
 });

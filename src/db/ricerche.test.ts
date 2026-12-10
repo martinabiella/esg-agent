@@ -65,7 +65,7 @@ test("apriEsecuzione: una Ricerca per Tema in corso da meno di due ore blocca un
   assert.equal((await postgres.query(`SELECT 1 FROM esecuzione_ricerca`)).rows.length, 1);
 });
 
-test("temiDaControllare e ultimaGeneralePartitaIl: solo i Temi monitorati, con l'ultima Ricerca partita (non saltata)", async (t) => {
+test("temiDaControllare: solo i Temi monitorati, con l'ultima Ricerca partita (non saltata)", async (t) => {
   const postgres = await postgresDiProva(t);
   const { archivioRicerche } = await import("./ricerche");
   await postgres.exec(`
@@ -85,7 +85,6 @@ test("temiDaControllare e ultimaGeneralePartitaIl: solo i Temi monitorati, con l
     temi.map((x) => [x.id, x.nome, x.ultimaPartitaIl?.getTime() ?? null]),
     [[2, "Acqua", null], [1, "Clima", comeLetta("2026-11-12T06:00:00Z").getTime()]],
   );
-  assert.equal((await archivioRicerche.ultimaGeneralePartitaIl())?.getTime(), comeLetta("2026-11-12T06:00:00Z").getTime());
 });
 
 test("completaRicerca: la conferma vale solo se lo Stato nel database è ancora quello attestato", async (t) => {
@@ -111,4 +110,22 @@ test("completaRicerca: la conferma vale solo se lo Stato nel database è ancora 
   await archivioRicerche.completaRicerca(apertura.ricerche[0].ricercaId, [], [], [], [{ attoId: 1, stato: "in_vigore" }]);
 
   assert.equal(await confermatoIl(), null);
+});
+
+test("ultimaEsecuzione: con soloFonti un'Esecuzione di soli Temi non prende il posto dell'ultima con Fonti", async (t) => {
+  const postgres = await postgresDiProva(t);
+  const { ultimaEsecuzione } = await import("./ricerche");
+  await postgres.exec(`
+    INSERT INTO fonte (id, nome, url, tipo) VALUES (1, 'EUR-Lex', 'https://eur-lex.europa.eu/', 'ufficiale');
+    INSERT INTO tema (id, nome) VALUES (1, 'Clima');
+    INSERT INTO esecuzione_ricerca (tipo, fonte_id, tema_id, avviata_il, esito) VALUES
+      ('per_fonte', 1, NULL, '2026-11-12 06:00', 'completata'),
+      ('per_tema', NULL, 1, '2026-11-19 06:00', 'completata');
+  `);
+
+  const globale = await ultimaEsecuzione();
+  const fonti = await ultimaEsecuzione({ soloFonti: true });
+
+  assert.deepEqual(globale?.ricerche.map((r) => r.tipo), ["per_tema"]);
+  assert.deepEqual(fonti?.ricerche.map((r) => r.tipo), ["per_fonte"]);
 });

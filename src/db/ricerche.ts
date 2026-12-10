@@ -60,9 +60,14 @@ export async function ultimaRicercaRiuscitaPerTema(temaId: number | null): Promi
 // Le Ricerche dell'ultima esecuzione, cioè quelle con l'avvio più recente
 // (un'esecuzione le registra tutte con lo stesso avviata_il): per Fonte e per
 // Tema, con il nome della Fonte o del Tema. null se non è mai partita una
-// Ricerca. Per le sole Ricerche per Fonte, vedi le query della pagina Fonti.
-export async function ultimaEsecuzione(): Promise<UltimaEsecuzione | null> {
-  const righe = await db
+// Ricerca. Con soloFonti, l'ultima Esecuzione che ha Ricerche per Fonte e solo
+// quelle: è il riepilogo della pagina Fonti, che un'Esecuzione di soli Temi non
+// deve sostituire.
+export async function ultimaEsecuzione({ soloFonti = false }: { soloFonti?: boolean } = {}): Promise<UltimaEsecuzione | null> {
+  const perFonte = soloFonti ? eq(esecuzioneRicerca.tipo, "per_fonte") : undefined;
+  // Un solo giro in batch, come le altre query dell'archivio (e delle prove).
+  const [righe] = await db.batch([
+    db
     .select({
       avviataIl: esecuzioneRicerca.avviataIl,
       tipo: esecuzioneRicerca.tipo,
@@ -74,8 +79,14 @@ export async function ultimaEsecuzione(): Promise<UltimaEsecuzione | null> {
     .from(esecuzioneRicerca)
     .leftJoin(fonte, eq(fonte.id, esecuzioneRicerca.fonteId))
     .leftJoin(tema, eq(tema.id, esecuzioneRicerca.temaId))
-    .where(eq(esecuzioneRicerca.avviataIl, db.select({ il: max(esecuzioneRicerca.avviataIl) }).from(esecuzioneRicerca)))
-    .orderBy(asc(esecuzioneRicerca.tipo), asc(chiaveNomeFonte(fonte.nome)), asc(esecuzioneRicerca.id));
+    .where(
+      and(
+        perFonte,
+        eq(esecuzioneRicerca.avviataIl, db.select({ il: max(esecuzioneRicerca.avviataIl) }).from(esecuzioneRicerca).where(perFonte)),
+      ),
+    )
+    .orderBy(asc(esecuzioneRicerca.tipo), asc(chiaveNomeFonte(fonte.nome)), asc(esecuzioneRicerca.id)),
+  ]);
   if (righe.length === 0) return null;
   return {
     avviataIl: righe[0].avviataIl,
@@ -348,16 +359,6 @@ async function temiDaControllare(): Promise<TemaDaControllare[]> {
   return temi;
 }
 
-async function ultimaGeneralePartitaIl(): Promise<Date | null> {
-  const [[riga]] = await db.batch([
-    db
-      .select({ il: max(esecuzioneRicerca.avviataIl).as("il") })
-      .from(esecuzioneRicerca)
-      .where(and(eq(esecuzioneRicerca.tipo, "per_tema"), isNull(esecuzioneRicerca.temaId), ne(esecuzioneRicerca.esito, "saltata_per_tetto"))),
-  ]);
-  return riga?.il ?? null;
-}
-
 export const archivioRicerche: ArchivioEsecuzioni = {
   async ultimaRicercaRiuscitaPerTema(temaId) {
     return (await ultimaRicercaRiuscitaPerTema(temaId))?.avviataIl ?? null;
@@ -365,7 +366,6 @@ export const archivioRicerche: ArchivioEsecuzioni = {
 
   fontiDaControllare,
   temiDaControllare,
-  ultimaGeneralePartitaIl,
   apriEsecuzione,
 
   async chiudiRicercheScadute(avviatePrima, errore) {

@@ -51,9 +51,6 @@ export class ArchivioFinto implements ArchivioEsecuzioni {
   async temiDaControllare() {
     return this.temiConId.map((t) => ({ ...t, ultimaPartitaIl: this.ultimaPartitaDi(t.id) }));
   }
-  async ultimaGeneralePartitaIl() {
-    return this.ultimaPartitaDi(null);
-  }
   // Avvio dell'ultima Ricerca per Tema partita davvero (non saltata per tetto).
   private ultimaPartitaDi(temaId: number | null) {
     const partite = this.ricerche.filter((r) => r.tipo === "per_tema" && r.temaId === temaId && r.esito !== "saltata_per_tetto");
