@@ -6,6 +6,7 @@ import { RiquadroAgente } from "@/app/panoramica/riquadro-agente";
 import { elencoFonti, trovaFonte } from "@/db/fonti";
 import { ultimaEsecuzione } from "@/db/ricerche";
 import { indirizzoElenco } from "@/lib/elenco";
+import { esitoEsecuzione } from "@/lib/esecuzione";
 import { filtraFonti, tipoFonteDaParams } from "@/lib/filtri-fonti";
 import { fonteIdDaParams, TIPI_FONTE } from "@/lib/fonte";
 import { pulisciRicerca } from "@/lib/ricerca";
@@ -30,9 +31,10 @@ async function Contenuto({
   const id = fonteIdDaParams(params);
   const q = pulisciRicerca(params.q);
   const tipo = tipoFonteDaParams(params.tipo);
-  const [tutte, fonteAperta, ultima] = await Promise.all([
+  const [tutte, fonteAperta, ultima, ultimaGlobale] = await Promise.all([
     elencoFonti(),
     id === null ? Promise.resolve(null) : trovaFonte(id),
+    ultimaEsecuzione({ soloFonti: true }),
     ultimaEsecuzione(),
   ]);
   const fonti = filtraFonti(tutte, { q, tipo });
@@ -65,7 +67,10 @@ async function Contenuto({
           ]}
         />
       }
-      laterale={<RiquadroAgente riepilogo={riepilogoAgente(ultima, new Date())} />}
+      laterale={<RiquadroAgente
+          riepilogo={riepilogoAgente(ultima, new Date())}
+          inCorso={ultimaGlobale !== null && esitoEsecuzione(ultimaGlobale, new Date()).stato === "in_corso"}
+        />}
     />
   );
 }

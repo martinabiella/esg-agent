@@ -7,7 +7,7 @@ import { z } from "zod";
 import type { esitoRicerca } from "../db/schema";
 import { type AttoDaCreare, type SettoreCatalogo, decidiAttiNuovi } from "./atti-nuovi";
 import { type AttoCatalogo, chiaveAtto, trovaAttoCitato } from "./atto-citato";
-import { type CambioApplicato, type StatoAtto, decidiCambiDiStato } from "./cambi-di-stato";
+import { type CambioApplicato, type StatoAtto, type StatoConfermato, decidiCambiDiStato, decidiConferme } from "./cambi-di-stato";
 import type { TipoFonte } from "./fonte";
 import {
   type NotiziaTrovata,
@@ -65,6 +65,8 @@ export interface ArchivioRicerche {
   statiAtti(): Promise<StatoAtto[]>;
   settoriCatalogo(): Promise<SettoreConDescrizione[]>;
   nomiTemi(): Promise<string[]>;
+  // Domini delle Fonti censite: le Ricerche per Tema non li cercano.
+  dominiFonti(): Promise<string[]>;
   // Nomi dei Temi monitorati: l'ambito delle Ricerche. Vuoto = nessun filtro.
   ambito(): Promise<string[]>;
   // Atomica: crea gli Atti nuovi (quelli con identificativo già presente si
@@ -72,13 +74,13 @@ export interface ArchivioRicerche {
   // (gli URL già presenti si saltano) con i collegamenti, applica i cambi di
   // Stato (con riga nello storico e data di conferma), imposta la data di
   // conferma degli Atti il cui Stato una Fonte ufficiale ha confermato senza
-  // cambiarlo, e chiude la Ricerca come completata. null se la Ricerca non era più in corso: nulla è stato scritto.
+  // cambiarlo (solo se nel database è ancora lo Stato attestato), e chiude la Ricerca come completata. null se la Ricerca non era più in corso: nulla è stato scritto.
   completaRicerca(
     id: number,
     notizie: NotiziaDaSalvare[],
     atti: AttoDaCreare[],
     cambiDiStato: CambioApplicato[],
-    conferme: number[],
+    conferme: StatoConfermato[],
   ): Promise<{ notizieCreate: number; attiCreati: number; cambiDiStato: number } | null>;
   // false se la Ricerca non era più in corso. `errore` compare agli utenti come
   // motivo: italiano leggibile, niente dettagli tecnici.
@@ -107,6 +109,16 @@ export function dominio(url: string): string {
   return new URL(url).hostname.replace(/^www\./, "");
 }
 
+// L'URL appartiene al dominio (o a un suo sottodominio).
+export function appartieneAlDominio(url: string, dominioFonte: string): boolean {
+  try {
+    const host = new URL(url).hostname.replace(/^www\./, "");
+    return host === dominioFonte || host.endsWith(`.${dominioFonte}`);
+  } catch {
+    return false;
+  }
+}
+
 export function istruzioni(
   fonte: FonteRicerca,
   dal: string,
@@ -124,17 +136,22 @@ export function istruzioni(
     `Per ogni articolo riporta gli atti normativi citati con il loro identificativo ufficiale (CELEX, COM, numero e anno), anche se l'articolo non lo scrive, purché tu ne sia certo. Non riportare come atti rapporti, consultazioni o documenti di lavoro.`,
     `Elenca in atti_candidati ogni atto normativo con identificativo ufficiale citato negli articoli, una sola volta anche se citato in più articoli, con i dati ricavati dal testo ufficiale quando lo trovi. Se due articoli sono in disaccordo su un dato (per esempio lo Stato), scegli la versione della fonte più autorevole e descrivi il disaccordo in discrepanze, indicando chi dice cosa. In da_notizia metti l'URL dell'articolo da cui hai preso i dati. Non elencare gli atti abrogati.`,
     `In cambi_di_stato elenca gli atti di cui la fonte riporta un nuovo stato dell'iter (per esempio «entrato in vigore», «modificato», «abrogato») con la data del cambio e l'identificativo ufficiale; anche gli atti abrogati vanno qui. Non indovinare: solo cambi che la fonte afferma e data alla mano.`,
+    ...(fonte.tipo === "ufficiale"
+      ? [`In atti_candidati lo stato è quello attuale dell'atto secondo questa fonte: se la fonte attesta che un atto è ancora nello stesso stato, elencalo con quello stato, anche senza alcun cambio.`]
+      : []),
     ...righeAmbito(ambito),
     ...righeCatalogo(settori, temi),
   ].join("\n");
 }
 
-// L'ambito delimita cosa cercare, per non spendere token su argomenti che non
-// interessano. Senza Temi monitorati non c'è filtro.
+// L'ambito delimita cosa cercare di nuovo (Notizie e atti candidati), per non
+// spendere token su argomenti che non interessano. Non limita il monitoraggio
+// degli Atti già seguiti: i loro cambi di Stato vanno riportati comunque, e il
+// codice ignora quelli di Atti che non segue. Senza Temi monitorati non c'è filtro.
 export function righeAmbito(ambito: readonly string[]): string[] {
   if (ambito.length === 0) return [];
   return [
-    `Ambito: considera solo contenuti e atti che riguardano questi temi: ${ambito.join(", ")}. Ignora tutto il resto, anche se riguarda normativa di sostenibilità. Un atto fuori ambito non è un atto candidato e una Notizia fuori ambito non va riportata.`,
+    `Ambito: per le Notizie e per gli atti candidati considera solo contenuti e atti che riguardano questi temi: ${ambito.join(", ")}. Ignora tutto il resto, anche se riguarda normativa di sostenibilità. Un atto fuori ambito non è un atto candidato e una Notizia fuori ambito non va riportata. Il limite non vale per cambi_di_stato: riporta ogni cambio di stato che la fonte afferma, anche di atti fuori ambito.`,
   ];
 }
 
@@ -387,15 +404,27 @@ export async function elaboraWebhook(evento: unknown, deps: DipendenzeRicerca): 
   const tipoFonte = risultato.metadata?.fonte_tipo === "ufficiale" ? "ufficiale" : "editoriale";
   const cambi = decidiCambiDiStato(output.cambiDiStato, atti, stati, tipoFonte);
   // Un Atto che questa stessa Ricerca cambia ha già la data di conferma.
+  // Le conferme vengono dai cambi «uguale all'attuale» e dai candidati con lo
+  // Stato attuale (nessuna transizione da datare).
   const cambiati = new Set(cambi.daApplicare.map((c) => c.attoId));
-  const conferme = cambi.confermati.filter((id) => !cambiati.has(id));
+  const conferme = [
+    ...new Map(
+      [...cambi.confermati, ...decidiConferme(output.candidati, atti, stati, tipoFonte)].map((c) => [c.attoId, c]),
+    ).values(),
+  ].filter((c) => !cambiati.has(c.attoId));
   for (const c of cambi.ignorati) {
     console.warn(`Run Parallel ${runId}: cambio di Stato di ${c.identificativo} ignorato (${c.motivo})`);
   }
   // Un altro recapito dello stesso evento può averla chiusa nel frattempo.
+  // Una Ricerca per Tema non porta articoli delle Fonti censite: sono già il
+  // lavoro delle Ricerche per Fonte. Il prompt lo chiede, qui si garantisce.
+  const perTema = risultato.metadata?.fonte_tipo === undefined && risultato.metadata?.tema_nome !== undefined;
+  const dominiFonti = perTema ? await deps.archivio.dominiFonti() : [];
+  const notizie = output.notizie.filter((n) => !dominiFonti.some((d) => appartieneAlDominio(n.url, d)));
+  const escluse = output.notizie.length - notizie.length;
   const scritto = await deps.archivio.completaRicerca(
     ricerca.id,
-    notizieDaSalvare(output.notizie, atti, nomeFonte, daCreare),
+    notizieDaSalvare(notizie, atti, nomeFonte, daCreare),
     daCreare,
     cambi.daApplicare,
     conferme,
@@ -404,7 +433,7 @@ export async function elaboraWebhook(evento: unknown, deps: DipendenzeRicerca): 
     ? {
         esito: "completata",
         notizieCreate: scritto.notizieCreate,
-        notizieScartate: output.scartate.length,
+        notizieScartate: output.scartate.length + escluse,
         attiCreati: scritto.attiCreati,
         cambiDiStato: scritto.cambiDiStato,
       }

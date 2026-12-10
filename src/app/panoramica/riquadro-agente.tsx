@@ -38,8 +38,6 @@ function avviso(stato: NonNullable<StatoAvvio>): string {
         : "Esecuzione avviata: i risultati arrivano in pochi minuti.";
     case "gia_in_corso":
       return `C'è già un'Esecuzione in corso, avviata il ${formatoDataOra.format(stato.inCorsoDal)}.`;
-    case "nessuna_fonte":
-      return "Non ci sono Fonti da controllare: aggiungine una.";
     case "errore":
       return stato.messaggio;
   }
@@ -47,10 +45,12 @@ function avviso(stato: NonNullable<StatoAvvio>): string {
 
 // L'esito dell'ultima Esecuzione dell'agente e il pulsante «Avvia ricerca ora», come nella
 // pagina Fonti. L'esito arriva dal webhook, fuori dalla pagina: finché è in corso la ricarico io.
-export function RiquadroAgente({ riepilogo }: { riepilogo: RiepilogoAgente | null }) {
+// inCorso: c'è un'Esecuzione in corso (anche di soli Temi, che il riepilogo della
+// pagina Fonti non mostra); se manca, si ricava dal riepilogo.
+export function RiquadroAgente({ riepilogo, inCorso: inCorsoGlobale }: { riepilogo: RiepilogoAgente | null; inCorso?: boolean }) {
   const [stato, avvia, inAvvio] = useActionState(avviaEsecuzioneAzione, undefined);
   const router = useRouter();
-  const inCorso = riepilogo?.esito.stato === "in_corso";
+  const inCorso = inCorsoGlobale ?? riepilogo?.esito.stato === "in_corso";
 
   useEffect(() => {
     if (!inCorso) return;
