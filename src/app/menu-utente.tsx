@@ -10,6 +10,7 @@ const voci = [
   { href: "/clienti", label: "Clienti" },
   { href: "/notizie", label: "Notizie" },
   { href: "/fonti", label: "Fonti" },
+  { href: "/non-rilevanti", label: "Non rilevanti" },
 ];
 
 export async function MenuUtente() {
