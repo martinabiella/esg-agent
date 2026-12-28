@@ -514,7 +514,7 @@ test("atti nuovi: un Atto Non rilevante del catalogo non viene riproposto", asyn
   assert.deepEqual(archivio.notizie[0].atti, []);
 });
 
-test("atti nuovi: i Settori non si creano mai, i Temi nuovi sì e senza duplicati tra Atti", async () => {
+test("atti nuovi: né Settori né Temi si creano, gli Atti ricevono solo i Temi monitorati", async () => {
   const { archivio, deps } = await conCatalogoDiSettori({
     notizie: [notiziaCheCitaCsddd()],
     atti_candidati: [
@@ -522,25 +522,43 @@ test("atti nuovi: i Settori non si creano mai, i Temi nuovi sì e senza duplicat
       candidatoOutput({ identificativo_ufficiale: "32022L2464", titolo: "CSRD", temi: ["DUE DILIGENCE", "Rendicontazione"] }),
     ],
   });
-  archivio.temi = ["Clima"];
+  archivio.ambitoMonitorato = [{ nome: "Due diligence", descrizione: "" }];
 
   await elaboraWebhook(eventoCompletato("trun_1"), deps);
 
   assert.deepEqual(archivio.settori, SETTORI);
-  assert.deepEqual(archivio.temi, ["Clima", "Due diligence", "Rendicontazione"]);
+  assert.deepEqual(archivio.ambitoMonitorato, [{ nome: "Due diligence", descrizione: "" }]);
+  assert.deepEqual(archivio.attiCreati.map((a) => a.temi), [["Due diligence"], ["Due diligence"]]);
 });
 
-test("avvio: le istruzioni elencano i Settori esistenti con la descrizione e i Temi già usati", async () => {
+test("avvio: le istruzioni elencano i Settori esistenti con la descrizione e solo i Temi monitorati", async () => {
   const { archivio, client, deps } = conEurLex();
   archivio.settori = SETTORI;
-  archivio.temi = ["Clima"];
+  archivio.ambitoMonitorato = [{ nome: "Clima ed energia", descrizione: "Comprende l'ETS. Esclude il metano." }];
 
   await avviaEsecuzione(deps);
 
   const { input } = client.richieste[0];
   assert.ok(input.includes("Energia: Produzione e distribuzione di energia."));
   assert.ok(input.includes("Finanza e assicurazioni: Banche, assicurazioni e fondi."));
-  assert.ok(input.includes("Clima"));
+  assert.ok(input.includes("- Clima ed energia: Comprende l'ETS. Esclude il metano."));
+  assert.ok(input.includes("Per i temi usa solo i nomi di questo elenco, mai nomi nuovi; se nessuno calza lascia l'elenco vuoto: Clima ed energia."));
+});
+
+test("avvio: senza Temi monitorati l'agente lascia vuoti i temi", async () => {
+  const { client, deps } = conEurLex();
+
+  await avviaEsecuzione(deps);
+
+  assert.ok(client.richieste[0].input.includes("Lascia sempre vuoto l'elenco dei temi."));
+});
+
+test("avvio: i contenuti che un Tema comprende passano anche se non sono normativa", async () => {
+  const { client, deps } = conEurLex();
+
+  await avviaEsecuzione(deps);
+
+  assert.ok(client.richieste[0].input.includes("salvo quelli che la descrizione di un tema dell'ambito comprende espressamente"));
 });
 
 test("elaboraWebhook: un run avviato con lo schema v1 è ancora leggibile, senza candidati", async () => {

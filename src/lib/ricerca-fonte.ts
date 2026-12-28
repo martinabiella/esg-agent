@@ -51,6 +51,10 @@ export type NotiziaDaSalvare = {
 // Un Settore del catalogo, con la descrizione che aiuta l'agente a sceglierlo.
 export type SettoreConDescrizione = SettoreCatalogo & { descrizione: string };
 
+// Un Tema monitorato, con la descrizione («Comprende… Esclude…») che delimita
+// cosa cercare.
+export type TemaAmbito = { nome: string; descrizione: string };
+
 // Le letture e scritture sul database che servono alle Ricerche.
 export interface ArchivioRicerche {
   // avviata_il dell'ultima Ricerca riuscita dopo l'ultimo cambio di URL.
@@ -64,11 +68,11 @@ export interface ArchivioRicerche {
   // Stato attuale e data dell'ultima voce dello storico di ogni Atto.
   statiAtti(): Promise<StatoAtto[]>;
   settoriCatalogo(): Promise<SettoreConDescrizione[]>;
-  nomiTemi(): Promise<string[]>;
   // Domini delle Fonti censite: le Ricerche per Tema non li cercano.
   dominiFonti(): Promise<string[]>;
-  // Nomi dei Temi monitorati: l'ambito delle Ricerche. Vuoto = nessun filtro.
-  ambito(): Promise<string[]>;
+  // I Temi monitorati: l'ambito delle Ricerche e gli unici Temi che l'agente
+  // assegna agli Atti nuovi. Vuoto = nessun filtro e nessun Tema.
+  ambito(): Promise<TemaAmbito[]>;
   // Atomica: crea gli Atti nuovi (quelli con identificativo già presente si
   // saltano) con Settori, Temi e storico dello Stato, salva le Notizie nuove
   // (gli URL già presenti si saltano) con i collegamenti, applica i cambi di
@@ -119,19 +123,23 @@ export function appartieneAlDominio(url: string, dominioFonte: string): boolean 
   }
 }
 
+// Le linee guida volontarie (per esempio di rendicontazione) non sono
+// normativa, ma un Tema può comprenderle espressamente.
+export const SOLO_NORMATIVA =
+  "Ignora i contenuti che non riguardano normativa di sostenibilità, salvo quelli che la descrizione di un tema dell'ambito comprende espressamente (per esempio linee guida).";
+
 export function istruzioni(
   fonte: FonteRicerca,
   dal: string,
   settori: readonly SettoreConDescrizione[],
-  temi: readonly string[],
-  ambito: readonly string[] = [],
+  ambito: readonly TemaAmbito[],
 ): string {
   const tipo = fonte.tipo === "ufficiale" ? "una fonte ufficiale" : "una fonte editoriale";
   return [
     `Sei un analista di normativa di sostenibilità (ESG) per un team di consulenza italiano.`,
     `Esamina «${fonte.nome}» (${fonte.url}), ${tipo}.`,
     `Elenca gli articoli, i comunicati e le pagine pubblicati da questa fonte dal ${dal} a oggi che riguardano normativa di sostenibilità dell'Unione europea o italiana: proposte, direttive, regolamenti, decisioni, leggi, decreti, disegni di legge, il loro iter, recepimenti, rinvii e modifiche.`,
-    `Ignora i contenuti che non riguardano normativa di sostenibilità.`,
+    SOLO_NORMATIVA,
     `Ignora anche gli atti di esecuzione di routine che riguardano una singola sostanza, un singolo prodotto o una singola autorizzazione (per esempio l'approvazione o il rinnovo di una sostanza attiva biocida): non ne fare né una Notizia né un atto candidato. Restano invece di interesse gli atti generali (regolamenti e direttive quadro) quando la fonte li modifica o ne parla.`,
     `Per ogni articolo riporta gli atti normativi citati con il loro identificativo ufficiale (CELEX, COM, numero e anno), anche se l'articolo non lo scrive, purché tu ne sia certo. Non riportare come atti rapporti, consultazioni o documenti di lavoro.`,
     `Elenca in atti_candidati ogni atto normativo con identificativo ufficiale citato negli articoli, una sola volta anche se citato in più articoli, con i dati ricavati dal testo ufficiale quando lo trovi. Se due articoli sono in disaccordo su un dato (per esempio lo Stato), scegli la versione della fonte più autorevole e descrivi il disaccordo in discrepanze, indicando chi dice cosa. In da_notizia metti l'URL dell'articolo da cui hai preso i dati. Non elencare gli atti abrogati.`,
@@ -140,7 +148,7 @@ export function istruzioni(
       ? [`In atti_candidati lo stato è quello attuale dell'atto secondo questa fonte: se la fonte attesta che un atto è ancora nello stesso stato, elencalo con quello stato, anche senza alcun cambio.`]
       : []),
     ...righeAmbito(ambito),
-    ...righeCatalogo(settori, temi),
+    ...righeCatalogo(settori, ambito),
   ].join("\n");
 }
 
@@ -148,21 +156,25 @@ export function istruzioni(
 // spendere token su argomenti che non interessano. Non limita il monitoraggio
 // degli Atti già seguiti: i loro cambi di Stato vanno riportati comunque, e il
 // codice ignora quelli di Atti che non segue. Senza Temi monitorati non c'è filtro.
-export function righeAmbito(ambito: readonly string[]): string[] {
+// Ogni Tema porta la sua descrizione: è lei a dire cosa rientra e cosa no.
+export function righeAmbito(ambito: readonly TemaAmbito[]): string[] {
   if (ambito.length === 0) return [];
   return [
-    `Ambito: per le Notizie e per gli atti candidati considera solo contenuti e atti che riguardano questi temi: ${ambito.join(", ")}. Ignora tutto il resto, anche se riguarda normativa di sostenibilità. Un atto fuori ambito non è un atto candidato e una Notizia fuori ambito non va riportata. Il limite non vale per cambi_di_stato: riporta ogni cambio di stato che la fonte afferma, anche di atti fuori ambito.`,
+    `Ambito: per le Notizie e per gli atti candidati considera solo contenuti e atti che rientrano in uno di questi temi, secondo la descrizione di ciascuno:`,
+    ...ambito.map((t) => `- ${t.nome}${t.descrizione ? `: ${t.descrizione}` : ""}`),
+    `Ignora tutto il resto, anche se riguarda normativa di sostenibilità, e ciò che la descrizione di un tema esclude. Un atto fuori ambito non è un atto candidato e una Notizia fuori ambito non va riportata. Il limite non vale per cambi_di_stato: riporta ogni cambio di stato che la fonte afferma, anche di atti fuori ambito.`,
   ];
 }
 
 // Le istruzioni sui Settori e sui Temi esistenti, uguali per ogni Ricerca.
-export function righeCatalogo(settori: readonly SettoreConDescrizione[], temi: readonly string[]): string[] {
+// I Temi sono solo quelli monitorati: l'agente non ne crea di nuovi.
+export function righeCatalogo(settori: readonly SettoreConDescrizione[], temi: readonly TemaAmbito[]): string[] {
   return [
     `Per i settori usa solo i nomi di questo elenco, mai nomi nuovi; se nessuno calza lascia l'elenco vuoto, e usa tutti_i_settori solo se l'atto vale per tutta l'economia:`,
     ...settori.map((s) => `- ${s.nome}${s.descrizione ? `: ${s.descrizione}` : ""}`),
-    ...(temi.length > 0
-      ? [`Per i temi riusa quando possono calzare i nomi già in uso: ${temi.join(", ")}. Aggiungine di nuovi solo se nessuno calza.`]
-      : []),
+    temi.length > 0
+      ? `Per i temi usa solo i nomi di questo elenco, mai nomi nuovi; se nessuno calza lascia l'elenco vuoto: ${temi.map((t) => t.nome).join(", ")}.`
+      : `Lascia sempre vuoto l'elenco dei temi.`,
   ];
 }
 
@@ -199,17 +211,16 @@ export async function avviaRicercaPerFonte(
   ricerca: RicercaRegistrata,
   deps: DipendenzeRicerca,
 ): Promise<EsitoAvvio> {
-  const [ultimaRiuscita, settori, temi, ambito] = await Promise.all([
+  const [ultimaRiuscita, settori, ambito] = await Promise.all([
     deps.archivio.ultimaRicercaRiuscita(fonte.id),
     deps.archivio.settoriCatalogo(),
-    deps.archivio.nomiTemi(),
     deps.archivio.ambito(),
   ]);
   const dal = finestraRicerca(ultimaRiuscita, ricerca.avviataIl);
   // Fuori dal try: un errore di configurazione (URL del webhook mancante) non
   // è un problema di Parallel e non va registrato come tale.
   const richiesta: RichiestaTaskRun = {
-    input: istruzioni(fonte, dal, settori, temi, ambito),
+    input: istruzioni(fonte, dal, settori, ambito),
     processor: PROCESSORE,
     task_spec: { output_schema: { type: "json", json_schema: schemaOutputParallel() } },
     source_policy: { include_domains: [dominio(fonte.url)], after_date: dal },
@@ -390,12 +401,19 @@ export async function elaboraWebhook(evento: unknown, deps: DipendenzeRicerca): 
   for (const s of output.cambiScartati) {
     console.warn(`Run Parallel ${runId}: cambio di Stato ${s.posizione} scartato (${s.motivo})`);
   }
-  const [atti, settori, stati] = await Promise.all([
+  const [atti, settori, stati, ambito] = await Promise.all([
     deps.archivio.attiCatalogo(),
     deps.archivio.settoriCatalogo(),
     deps.archivio.statiAtti(),
+    deps.archivio.ambito(),
   ]);
-  const { daCreare, scartati } = decidiAttiNuovi(output.candidati, atti, settori, deps.ora());
+  const { daCreare, scartati } = decidiAttiNuovi(
+    output.candidati,
+    atti,
+    settori,
+    deps.ora(),
+    ambito.map((t) => t.nome),
+  );
   for (const s of scartati) {
     console.warn(`Run Parallel ${runId}: «${s.titolo}» non diventa un Atto (${s.motivo})`);
   }

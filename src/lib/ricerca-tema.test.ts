@@ -8,8 +8,8 @@ import { statoVerificato } from "./stato-verificato";
 
 function conTemi(nomi: string[]) {
   const ambiente = dipendenze();
-  ambiente.archivio.temiConId = nomi.map((nome, i) => ({ id: i + 1, nome }));
-  ambiente.archivio.temi = nomi;
+  ambiente.archivio.temiConId = nomi.map((nome, i) => ({ id: i + 1, nome, descrizione: "" }));
+  ambiente.archivio.ambitoMonitorato = nomi.map((nome) => ({ nome, descrizione: "" }));
   ambiente.archivio.settori = [{ id: 1, nome: "Energia", descrizione: "" }];
   return ambiente;
 }
@@ -64,7 +64,7 @@ test("avvio: per N Temi partono N+1 Ricerche, una per Tema e una generale", asyn
 
 test("avvio: un Tema nuovo entra nella scoperta senza altro", async () => {
   const { archivio, client, deps } = conTemi(["Clima"]);
-  archivio.temiConId.push({ id: 2, nome: "Biodiversità" });
+  archivio.temiConId.push({ id: 2, nome: "Biodiversità", descrizione: "" });
 
   await avviaEsecuzione(deps);
 
@@ -225,11 +225,11 @@ test("statoVerificato: vero solo con la data di conferma", () => {
 test("ambito: la Ricerca per Fonte cerca solo dentro i Temi monitorati", async () => {
   const { archivio, client, deps } = dipendenze();
   archivio.fonti = [{ id: 1, nome: "EUR-Lex", url: "https://eur-lex.europa.eu/", tipo: "ufficiale", ultimaPartitaIl: null }];
-  archivio.ambitoMonitorato = ["Pesca sostenibile"];
+  archivio.ambitoMonitorato = [{ nome: "Pesca sostenibile", descrizione: "" }];
 
   await avviaEsecuzione(deps);
 
-  assert.match(client.richieste[0].input, /Ambito: .*Pesca sostenibile\. Ignora tutto il resto/);
+  assert.match(client.richieste[0].input, /Ambito: .*\n- Pesca sostenibile\nIgnora tutto il resto/);
 });
 
 test("ambito: senza Temi monitorati la Ricerca per Fonte non ha filtro", async () => {
@@ -241,21 +241,23 @@ test("ambito: senza Temi monitorati la Ricerca per Fonte non ha filtro", async (
   assert.equal(client.richieste[0].input.includes("Ambito:"), false);
 });
 
-test("ambito: la Ricerca generale non è limitata ai Temi monitorati, quella per Tema cerca solo il suo Tema", async () => {
+test("ambito: la Ricerca generale cerca dentro i Temi monitorati, quella per Tema cerca solo il suo Tema", async () => {
   const { archivio, client, deps } = conTemi(["Pesca sostenibile"]);
-  archivio.ambitoMonitorato = ["Pesca sostenibile"];
+  archivio.temiConId[0].descrizione = "Comprende le quote di pesca. Esclude l'acquacoltura.";
+  archivio.ambitoMonitorato = [{ nome: "Pesca sostenibile", descrizione: "Comprende le quote di pesca. Esclude l'acquacoltura." }];
 
   await avviaEsecuzione(deps);
 
-  assert.ok(client.richieste[1].input.includes("sul tema «Pesca sostenibile»"));
-  assert.equal(client.richieste[0].input.includes("Ambito:"), false);
-  assert.equal(client.richieste[1].input.includes("Ambito:"), false);
+  const [generale, perTema] = client.richieste;
+  assert.match(generale.input, /Ambito: .*\n- Pesca sostenibile: Comprende le quote di pesca\. Esclude l'acquacoltura\./);
+  assert.ok(perTema.input.includes("sul tema «Pesca sostenibile» (Comprende le quote di pesca. Esclude l'acquacoltura.)"));
+  assert.equal(perTema.input.includes("Ambito:"), false);
 });
 
 test("ambito: la Ricerca per Fonte non limita i cambi di Stato agli Atti dei Temi monitorati", async () => {
   const { archivio, client, deps } = dipendenze();
   archivio.fonti = [{ id: 1, nome: "EUR-Lex", url: "https://eur-lex.europa.eu/", tipo: "ufficiale", ultimaPartitaIl: null }];
-  archivio.ambitoMonitorato = ["Pesca sostenibile"];
+  archivio.ambitoMonitorato = [{ nome: "Pesca sostenibile", descrizione: "" }];
 
   await avviaEsecuzione(deps);
 

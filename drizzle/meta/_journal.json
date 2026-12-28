@@ -92,6 +92,13 @@
       "when": 1796752792296,
       "tag": "0012_tema_monitorato",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1798478592943,
+      "tag": "0013_temi_con_descrizione",
+      "breakpoints": true
     }
   ]
 }

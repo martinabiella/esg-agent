@@ -25,7 +25,7 @@ Legame esplicito tra due Atti: *recepisce*, *modifica* o *sostituisce*.
 _Avoid_: Filiera, famiglia
 
 **Tema**:
-Etichetta libera e in crescita che descrive l'argomento di sostenibilità di un Atto (es. clima, rendicontazione). I Temi monitorati delimitano cosa cercano di nuovo le Ricerche (Notizie e Atti candidati) per Fonte; non limitano il monitoraggio degli Atti già seguiti, di cui si registrano sempre i cambi di Stato. Nuovi Temi possono emergere dalla scoperta di nuovi Atti.
+Un'area della sostenibilità che descrive l'argomento di un Atto (es. Clima ed energia, Rendicontazione di sostenibilità), con una descrizione «Comprende… Esclude…» che ne fissa i confini. L'elenco è chiuso e lo decide il team: l'agente assegna solo Temi monitorati e non ne crea di nuovi (ADR 0003). I Temi monitorati, con la loro descrizione, delimitano cosa cercano di nuovo le Ricerche (Notizie e Atti candidati); non limitano il monitoraggio degli Atti già seguiti, di cui si registrano sempre i cambi di Stato. Un Tema non monitorato resta solo come etichetta.
 _Avoid_: Categoria, ambito
 
 **Criteri di applicabilità**:

@@ -30,7 +30,7 @@ export type AttoDaCreare = {
   criteriSoglie: CriteriSoglie | null;
   tuttiISettori: boolean;
   settori: number[];
-  // Nomi: quelli che non esistono si creano, senza distinguere le maiuscole.
+  // Nomi dei Temi monitorati, scritti come nel catalogo: l'agente non crea Temi.
   temi: string[];
 };
 
@@ -40,12 +40,11 @@ export type CandidatoScartato = { posizione: number; titolo: string; motivo: str
 
 export type DecisioneAttiNuovi = { daCreare: AttoDaCreare[]; scartati: CandidatoScartato[] };
 
-function temiUnici(temi: readonly string[]): string[] {
-  const visti = new Set<string>();
-  return temi
-    .map((t) => t.trim())
-    .filter((t) => t && !visti.has(t.toLowerCase()) && visti.add(t.toLowerCase()))
-    .slice(0, MAX_TEMI);
+// Solo i Temi dell'elenco (i monitorati), con il nome del catalogo, senza
+// doppioni: un nome che l'agente inventa si perde, non diventa un Tema.
+function temiAmmessi(temi: readonly string[], ammessi: readonly string[]): string[] {
+  const nomi = temi.flatMap((t) => ammessi.find((a) => a.toLowerCase() === t.trim().toLowerCase()) ?? []);
+  return [...new Set(nomi)].slice(0, MAX_TEMI);
 }
 
 function idSettori(candidato: AttoCandidato, settori: readonly SettoreCatalogo[]): number[] {
@@ -66,6 +65,8 @@ export function decidiAttiNuovi(
   atti: readonly AttoCatalogo[],
   settori: readonly SettoreCatalogo[],
   ora: Date,
+  // Nomi dei Temi monitorati: gli unici che un Atto nuovo può ricevere.
+  temi: readonly string[],
 ): DecisioneAttiNuovi {
   const oggi = ora.toISOString().slice(0, 10);
   const daCreare: AttoDaCreare[] = [];
@@ -130,7 +131,7 @@ export function decidiAttiNuovi(
       criteriSoglie: v.criteriSoglie,
       tuttiISettori: v.tuttiISettori,
       settori: v.settori,
-      temi: temiUnici(c.temi),
+      temi: temiAmmessi(c.temi, temi),
     });
   });
   return { daCreare, scartati };

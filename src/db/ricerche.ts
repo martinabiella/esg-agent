@@ -195,14 +195,6 @@ async function completaRicerca(
       FROM dati_atti a CROSS JOIN ricerca_bloccata r
       ON CONFLICT DO NOTHING
       RETURNING id, identificativo_ufficiale, giurisdizione
-    ), temi_nuovi AS (
-      INSERT INTO tema (nome)
-      SELECT DISTINCT ON (lower(x.nome)) x.nome
-      FROM atti_nuovi an
-      JOIN dati_atti a ON a.giurisdizione = an.giurisdizione AND a.identificativo = an.identificativo_ufficiale
-      CROSS JOIN LATERAL unnest(a.temi) AS x(nome)
-      ON CONFLICT DO NOTHING
-      RETURNING id, nome
     ), inserisci_settori AS (
       INSERT INTO atto_settore (atto_id, settore_id)
       SELECT an.id, s.id
@@ -217,8 +209,8 @@ async function completaRicerca(
       FROM atti_nuovi an
       JOIN dati_atti a ON a.giurisdizione = an.giurisdizione AND a.identificativo = an.identificativo_ufficiale
       CROSS JOIN LATERAL unnest(a.temi) AS x(nome)
-      JOIN (SELECT id, nome FROM tema UNION ALL SELECT id, nome FROM temi_nuovi) t
-        ON lower(t.nome) = lower(x.nome)
+      -- Solo Temi esistenti: l'agente non ne crea (#72).
+      JOIN tema t ON lower(t.nome) = lower(x.nome)
       ON CONFLICT DO NOTHING
     ), dati AS (
       SELECT * FROM jsonb_to_recordset(${JSON.stringify(righe)}::jsonb) AS n(
@@ -350,7 +342,7 @@ async function temiDaControllare(): Promise<TemaDaControllare[]> {
     .as("ultima_partita");
   const [temi] = await db.batch([
     db
-      .select({ id: tema.id, nome: tema.nome, ultimaPartitaIl: ultimaPartita.il })
+      .select({ id: tema.id, nome: tema.nome, descrizione: tema.descrizione, ultimaPartitaIl: ultimaPartita.il })
       .from(tema)
       .leftJoin(ultimaPartita, eq(ultimaPartita.temaId, tema.id))
       .where(eq(tema.monitorato, true))
@@ -427,15 +419,15 @@ export const archivioRicerche: ArchivioEsecuzioni = {
   },
 
   async ambito() {
-    return (await db.select({ nome: tema.nome }).from(tema).where(eq(tema.monitorato, true)).orderBy(asc(tema.nome))).map((t) => t.nome);
+    return db
+      .select({ nome: tema.nome, descrizione: tema.descrizione })
+      .from(tema)
+      .where(eq(tema.monitorato, true))
+      .orderBy(asc(tema.nome));
   },
 
   async dominiFonti() {
     return [...new Set((await db.select({ url: fonte.url }).from(fonte)).map((f) => dominio(f.url)))];
-  },
-
-  async nomiTemi() {
-    return (await db.select({ nome: tema.nome }).from(tema).orderBy(asc(tema.nome))).map((t) => t.nome);
   },
 
   completaRicerca,
