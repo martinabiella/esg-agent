@@ -62,6 +62,8 @@ export const tema = pgTable(
   {
     id: serial("id").primaryKey(),
     nome: text("nome").notNull(),
+    // «Comprende… Esclude…»: entra nel prompt delle Ricerche e delimita il Tema.
+    descrizione: text("descrizione").notNull().default(""),
     // Un Tema monitorato delimita l'ambito delle Ricerche; chi non vuole più seguirlo lo toglie.
     monitorato: boolean("monitorato").notNull().default(true),
   },

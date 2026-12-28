@@ -11,6 +11,9 @@ const settori = [
   { id: 2, nome: "Finanza e assicurazioni" },
 ];
 
+// I Temi monitorati: gli unici che un Atto nuovo può ricevere.
+const TEMI = ["Rendicontazione di sostenibilità", "Clima ed energia"];
+
 const candidato: AttoCandidato = {
   identificativoUfficiale: "32022L2464",
   titolo: "Direttiva CSRD",
@@ -23,7 +26,7 @@ const candidato: AttoCandidato = {
   soglie: [{ campo: "dipendenti", minimo: "250", massimo: "", paesi: [] }],
   tuttiISettori: false,
   settori: ["Energia"],
-  temi: ["Rendicontazione"],
+  temi: ["Rendicontazione di sostenibilità"],
   daNotizia: "https://www.esempio.it/omnibus",
   discrepanze: [],
 };
@@ -39,7 +42,7 @@ const catalogo = (...atti: Partial<AttoCatalogo>[]): AttoCatalogo[] =>
   }));
 
 test("un candidato nuovo con identificativo diventa un Atto da creare, con origine nel summary", () => {
-  const { daCreare, scartati } = decidiAttiNuovi([candidato], [], settori, ORA);
+  const { daCreare, scartati } = decidiAttiNuovi([candidato], [], settori, ORA, TEMI);
   assert.deepEqual(scartati, []);
   assert.deepEqual(daCreare, [
     {
@@ -54,7 +57,7 @@ test("un candidato nuovo con identificativo diventa un Atto da creare, con origi
       criteriSoglie: { versione: 1, minimoSoglie: 1, soglie: [{ campo: "dipendenti", minimo: 250, massimo: null }] },
       tuttiISettori: false,
       settori: [1],
-      temi: ["Rendicontazione"],
+      temi: ["Rendicontazione di sostenibilità"],
     },
   ]);
 });
@@ -65,6 +68,7 @@ test("le discordanze segnalate dall'agente finiscono in testa al summary", () =>
     [],
     settori,
     ORA,
+    TEMI,
   );
   assert.match(
     daCreare[0].summary,
@@ -74,7 +78,7 @@ test("le discordanze segnalate dall'agente finiscono in testa al summary", () =>
 
 test("senza identificativo ufficiale non si crea nessun Atto", () => {
   for (const identificativoUfficiale of [null, "   "]) {
-    const { daCreare, scartati } = decidiAttiNuovi([{ ...candidato, identificativoUfficiale }], [], settori, ORA);
+    const { daCreare, scartati } = decidiAttiNuovi([{ ...candidato, identificativoUfficiale }], [], settori, ORA, TEMI);
     assert.deepEqual(daCreare, []);
     assert.equal(scartati.length, 1);
     assert.match(scartati[0].motivo, /identificativo/i);
@@ -87,6 +91,7 @@ test("un Atto già in catalogo non si ricrea, anche se l'identificativo ha spazi
     catalogo({ identificativoUfficiale: "32022L2464", titolo: "CSRD" }),
     settori,
     ORA,
+    TEMI,
   );
   assert.deepEqual(daCreare, []);
   assert.deepEqual(scartati, []);
@@ -98,6 +103,7 @@ test("un Atto Non rilevante non viene riproposto", () => {
     catalogo({ identificativoUfficiale: "32022L2464", nonRilevante: true }),
     settori,
     ORA,
+    TEMI,
   );
   assert.deepEqual(daCreare, []);
   assert.deepEqual(scartati, []);
@@ -109,6 +115,7 @@ test("un candidato ambiguo (due Atti senza identificativo con lo stesso titolo) 
     catalogo({ titolo: "Direttiva CSRD" }, { titolo: "direttiva csrd" }),
     settori,
     ORA,
+    TEMI,
   );
   assert.deepEqual(daCreare, []);
   assert.equal(scartati.length, 1);
@@ -116,14 +123,14 @@ test("un candidato ambiguo (due Atti senza identificativo con lo stesso titolo) 
 });
 
 test("Tipo incoerente con la Giurisdizione: nessun Atto, il motivo dice quale", () => {
-  const { daCreare, scartati } = decidiAttiNuovi([{ ...candidato, tipo: "decreto_legislativo" }], [], settori, ORA);
+  const { daCreare, scartati } = decidiAttiNuovi([{ ...candidato, tipo: "decreto_legislativo" }], [], settori, ORA, TEMI);
   assert.deepEqual(daCreare, []);
   assert.match(scartati[0].motivo, /non è un Tipo valido/);
 });
 
 test("soglie non valide: nessun Atto", () => {
   const soglie = [{ campo: "dipendenti" as const, minimo: "500", massimo: "100", paesi: [] }];
-  const { daCreare, scartati } = decidiAttiNuovi([{ ...candidato, soglie }], [], settori, ORA);
+  const { daCreare, scartati } = decidiAttiNuovi([{ ...candidato, soglie }], [], settori, ORA, TEMI);
   assert.deepEqual(daCreare, []);
   assert.match(scartati[0].motivo, /minimo/i);
 });
@@ -134,20 +141,26 @@ test("un Settore inesistente non si crea: l'Atto nasce con i soli Settori noti, 
     [],
     settori,
     ORA,
+    TEMI,
   );
   assert.deepEqual(daCreare[0].settori, [1, 2]);
 });
 
 test("«tutti i Settori» esclude i Settori specifici", () => {
-  const tutti = decidiAttiNuovi([{ ...candidato, tuttiISettori: true, settori: ["Energia"] }], [], settori, ORA);
+  const tutti = decidiAttiNuovi([{ ...candidato, tuttiISettori: true, settori: ["Energia"] }], [], settori, ORA, TEMI);
   assert.equal(tutti.daCreare[0].tuttiISettori, true);
   assert.deepEqual(tutti.daCreare[0].settori, []);
 });
 
-test("i Temi si ripuliscono dai doppioni che differiscono per maiuscole e si limitano a cinque", () => {
-  const temi = ["Rendicontazione", "rendicontazione", " RENDICONTAZIONE ", "A", "B", "C", "D", "E"];
-  const { daCreare } = decidiAttiNuovi([{ ...candidato, temi }], [], settori, ORA);
-  assert.deepEqual(daCreare[0].temi, ["Rendicontazione", "A", "B", "C", "D"]);
+test("i Temi sono solo quelli monitorati, scritti come nel catalogo e senza doppioni: quelli inventati si perdono", () => {
+  const temi = ["RENDICONTAZIONE DI SOSTENIBILITÀ", " rendicontazione di sostenibilità ", "Cibersicurezza", "clima ed energia"];
+  const { daCreare } = decidiAttiNuovi([{ ...candidato, temi }], [], settori, ORA, TEMI);
+  assert.deepEqual(daCreare[0].temi, ["Rendicontazione di sostenibilità", "Clima ed energia"]);
+});
+
+test("senza Temi monitorati un Atto nuovo nasce senza Temi", () => {
+  const { daCreare } = decidiAttiNuovi([candidato], [], settori, ORA, []);
+  assert.deepEqual(daCreare[0].temi, []);
 });
 
 test("lo stesso Atto proposto due volte nell'output si crea una volta sola", () => {
@@ -156,6 +169,7 @@ test("lo stesso Atto proposto due volte nell'output si crea una volta sola", () 
     [],
     settori,
     ORA,
+    TEMI,
   );
   assert.deepEqual(daCreare.map((a) => a.titolo), ["Direttiva CSRD"]);
 });
@@ -167,6 +181,7 @@ test("se il primo candidato con un identificativo non è valido, il secondo con 
     [],
     settori,
     ORA,
+    TEMI,
   );
   assert.equal(scartati.length, 1);
   assert.deepEqual(daCreare.map((a) => a.titolo), ["CSRD corretta"]);
@@ -174,7 +189,7 @@ test("se il primo candidato con un identificativo non è valido, il secondo con 
 
 test("un candidato valido senza Settori del catalogo diventa un Atto senza Settori", () => {
   for (const nomi of [[], ["Settore inventato"]]) {
-    const { daCreare, scartati } = decidiAttiNuovi([{ ...candidato, settori: nomi }], [], settori, ORA);
+    const { daCreare, scartati } = decidiAttiNuovi([{ ...candidato, settori: nomi }], [], settori, ORA, TEMI);
     assert.deepEqual(scartati, []);
     assert.deepEqual(daCreare.map((a) => ({ settori: a.settori, tuttiISettori: a.tuttiISettori })), [
       { settori: [], tuttiISettori: false },
@@ -188,14 +203,14 @@ test("oltre 20 candidati validi per Ricerca si creano i primi 20, gli altri si s
     identificativoUfficiale: `3202R${1000 + i}`,
     titolo: `Regolamento numero ${i}`,
   }));
-  const { daCreare, scartati } = decidiAttiNuovi(molti, [], settori, ORA);
+  const { daCreare, scartati } = decidiAttiNuovi(molti, [], settori, ORA, TEMI);
   assert.deepEqual(daCreare.map((a) => a.identificativoUfficiale), molti.slice(0, 20).map((c) => c.identificativoUfficiale));
   assert.deepEqual(scartati.map((s) => s.posizione), [21, 22]);
   assert.match(scartati[0].motivo, /tetto di 20/);
 });
 
 test("un candidato già abrogato non diventa Atto: l'agente non porta nel catalogo norme che non valgono più", () => {
-  const { daCreare, scartati } = decidiAttiNuovi([{ ...candidato, stato: "abrogato" }], [], settori, ORA);
+  const { daCreare, scartati } = decidiAttiNuovi([{ ...candidato, stato: "abrogato" }], [], settori, ORA, TEMI);
   assert.deepEqual(daCreare, []);
   assert.match(scartati[0].motivo, /abrogato/);
 });

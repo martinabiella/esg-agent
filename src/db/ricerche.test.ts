@@ -112,6 +112,50 @@ test("completaRicerca: la conferma vale solo se lo Stato nel database è ancora 
   assert.equal(await confermatoIl(), null);
 });
 
+test("completaRicerca: un Atto nuovo si collega solo ai Temi esistenti, senza crearne", async (t) => {
+  const postgres = await postgresDiProva(t);
+  const { archivioRicerche } = await import("./ricerche");
+  await postgres.exec(`
+    INSERT INTO fonte (id, nome, url, tipo) VALUES (1, 'EUR-Lex', 'https://eur-lex.europa.eu/', 'ufficiale');
+    INSERT INTO tema (id, nome, descrizione) VALUES (1, 'Clima ed energia', 'Comprende l''ETS.');
+  `);
+  const apertura = await archivioRicerche.apriEsecuzione({
+    avviataIl: AVVIO,
+    daAvviare: [{ tipo: "fonte", id: 1 }],
+    saltate: [],
+    bloccanteDal: DUE_ORE_PRIMA,
+  });
+  assert.equal(apertura.esito, "aperta");
+  if (apertura.esito !== "aperta") return;
+
+  await archivioRicerche.completaRicerca(
+    apertura.ricerche[0].ricercaId,
+    [],
+    [
+      {
+        identificativoUfficiale: "32023L0959",
+        titolo: "Direttiva ETS",
+        giurisdizione: "ue",
+        tipo: "direttiva",
+        stato: "in_vigore",
+        summary: "",
+        urlTesto: null,
+        criteriTesto: "",
+        criteriSoglie: null,
+        tuttiISettori: true,
+        settori: [],
+        temi: ["clima ed energia", "Cibersicurezza"],
+      },
+    ],
+    [],
+    [],
+  );
+
+  const { rows } = await postgres.query(`SELECT t.nome FROM tema t LEFT JOIN atto_tema at ON at.tema_id = t.id ORDER BY t.id`);
+  assert.deepEqual(rows, [{ nome: "Clima ed energia" }]);
+  assert.equal((await postgres.query(`SELECT * FROM atto_tema`)).rows.length, 1);
+});
+
 test("ultimaEsecuzione: con soloFonti un'Esecuzione di soli Temi non prende il posto dell'ultima con Fonti", async (t) => {
   const postgres = await postgresDiProva(t);
   const { ultimaEsecuzione } = await import("./ricerche");

@@ -30,7 +30,7 @@ function fonte(id: number, tipo: FonteDaControllare["tipo"], ultimaPartitaIl: st
 
 const candidate = (fonti: FonteDaControllare[]): RicercaCandidata[] => fonti.map(candidataFonte);
 const tema = (id: number, ultimaPartitaIl: string | null): RicercaCandidata =>
-  candidataTema({ id, nome: `Tema ${id}`, ultimaPartitaIl: ultimaPartitaIl === null ? null : new Date(ultimaPartitaIl) });
+  candidataTema({ id, nome: `Tema ${id}`, descrizione: "", ultimaPartitaIl: ultimaPartitaIl === null ? null : new Date(ultimaPartitaIl) });
 const generale = (): RicercaCandidata => candidataGenerale();
 // Id per riconoscere le Ricerche: f1 = Fonte 1, t1 = Tema 1, g = generale.
 const sigla = (r: RicercaCandidata) =>
@@ -279,7 +279,7 @@ test("avviaEsecuzione: un webhook oltre le 48 ore salva ancora il risultato di u
 
 function conTemi(nomi: string[], tetto = 20) {
   const ambiente = dipendenze(tetto);
-  ambiente.archivio.temiConId = nomi.map((nome, i) => ({ id: i + 1, nome }));
+  ambiente.archivio.temiConId = nomi.map((nome, i) => ({ id: i + 1, nome, descrizione: "" }));
   return ambiente;
 }
 

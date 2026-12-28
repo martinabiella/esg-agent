@@ -162,7 +162,11 @@ async function avviaRicercaCandidata({ soggetto }: RicercaCandidata, ricerca: Ri
     case "fonte":
       return avviaRicercaPerFonte(soggetto.fonte, ricerca, deps);
     case "tema":
-      return avviaRicercaPerTema({ tipo: "tema", id: soggetto.tema.id, nome: soggetto.tema.nome }, ricerca, deps);
+      return avviaRicercaPerTema(
+        { tipo: "tema", id: soggetto.tema.id, nome: soggetto.tema.nome, descrizione: soggetto.tema.descrizione },
+        ricerca,
+        deps,
+      );
     case "generale":
       return avviaRicercaPerTema({ tipo: "generale" }, ricerca, deps);
   }

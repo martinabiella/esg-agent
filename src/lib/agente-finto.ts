@@ -6,7 +6,7 @@ import { type AttoCatalogo, chiaveAtto } from "./atto-citato";
 import type { CambioApplicato, StatoAtto, StatoConfermato } from "./cambi-di-stato";
 import type { ArchivioEsecuzioni, DipendenzeEsecuzione, FonteDaControllare, NuovaEsecuzione, RiferimentoRicerca } from "./esecuzione";
 import type { ClientParallel, RichiestaTaskRun, RisultatoTaskRun } from "./parallel";
-import { type EsitoRicerca, type NotiziaDaSalvare, type SettoreConDescrizione, dominio } from "./ricerca-fonte";
+import { type EsitoRicerca, type NotiziaDaSalvare, type SettoreConDescrizione, type TemaAmbito, dominio } from "./ricerca-fonte";
 
 export const ORA = new Date("2026-11-19T06:00:00Z");
 
@@ -29,7 +29,7 @@ export type NotiziaFinta = Omit<NotiziaDaSalvare, "attiNuovi"> & { id: number };
 
 export class ArchivioFinto implements ArchivioEsecuzioni {
   // I Temi monitorati con il loro id, per la scoperta.
-  temiConId: { id: number; nome: string }[] = [];
+  temiConId: { id: number; nome: string; descrizione: string }[] = [];
   ultimaRiuscitaTema = new Map<number | null, Date>();
   fonti: FonteDaControllare[] = [];
   ricerche: RicercaFinta[] = [];
@@ -41,7 +41,6 @@ export class ArchivioFinto implements ArchivioEsecuzioni {
   storico: { attoId: number; stato: CambioApplicato["stato"]; data: string }[] = [];
   statoConfermatoIl = new Map<number, Date>();
   settori: SettoreConDescrizione[] = [];
-  temi: string[] = [];
   // Gli Atti nati da una Ricerca, con la Fonte di origine.
   attiCreati: (AttoDaCreare & { id: number; fonteId: number | null })[] = [];
 
@@ -115,20 +114,18 @@ export class ArchivioFinto implements ArchivioEsecuzioni {
   async settoriCatalogo() {
     return this.settori;
   }
-  ambitoMonitorato: string[] = [];
+  // I Temi monitorati con la descrizione.
+  ambitoMonitorato: TemaAmbito[] = [];
   async ambito() {
     return this.ambitoMonitorato;
   }
   async dominiFonti() {
     return this.fonti.map((f) => dominio(f.url));
   }
-  async nomiTemi() {
-    return this.temi;
-  }
   // Come il DB: solo se la Ricerca è ancora in corso. Un URL già presente non
   // crea una seconda Notizia (vincolo unique su notizia.url); un identificativo
   // già presente non crea un secondo Atto (unique su identificativo_ufficiale);
-  // i Temi nuovi si creano senza distinguere le maiuscole; i Settori mai.
+  // né Temi né Settori si creano mai.
   // I cambi di Stato valgono solo per Atti non Non rilevanti né abrogati, con data
   // successiva all'ultima dello storico; le voci identiche non si duplicano.
   async completaRicerca(id: number, notizie: NotiziaDaSalvare[], atti: AttoDaCreare[], cambi: CambioApplicato[] = [], conferme: StatoConfermato[] = []) {
@@ -148,9 +145,6 @@ export class ArchivioFinto implements ArchivioEsecuzioni {
         giurisdizione: a.giurisdizione,
         nonRilevante: false,
       });
-      for (const t of a.temi) {
-        if (!this.temi.some((e) => e.toLowerCase() === t.toLowerCase())) this.temi.push(t);
-      }
     }
 
     const nuove = notizie.filter((n) => !this.notizie.some((e) => e.url === n.url));

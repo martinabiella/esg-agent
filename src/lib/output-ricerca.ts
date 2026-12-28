@@ -103,7 +103,9 @@ const attoCandidato = z
     settori: z
       .array(z.string())
       .describe("Nomi dei settori dell'elenco fornito nelle istruzioni a cui l'atto si applica; mai nomi nuovi"),
-    temi: z.array(z.string()).describe("Da 1 a 3 temi brevi (es. «Rendicontazione di sostenibilità»)"),
+    temi: z
+      .array(z.string())
+      .describe("Da 0 a 3 nomi di temi dell'elenco fornito nelle istruzioni a cui l'atto appartiene; mai nomi nuovi"),
     da_notizia: z
       .string()
       .nullable()
