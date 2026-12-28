@@ -23,9 +23,10 @@ const EUR_LEX: FonteDaControllare = {
   ultimaPartitaIl: null,
 };
 
-// Un'esecuzione con la sola Fonte EUR-Lex.
+// Un'esecuzione con la sola Fonte EUR-Lex: col tetto a 1 la Ricerca generale
+// resta fuori (saltata per tetto) e non chiama Parallel.
 function conEurLex() {
-  const ambiente = dipendenze();
+  const ambiente = dipendenze(1);
   ambiente.archivio.fonti = [EUR_LEX];
   return ambiente;
 }
@@ -46,8 +47,8 @@ test("avvio: parte su Parallel dalla finestra della Fonte e la Ricerca in corso 
   assert.ok(richiesta.input.includes("EUR-Lex") && richiesta.input.includes("https://eur-lex.europa.eu/"));
   assert.ok(richiesta.input.includes("2026-11-12"));
   assert.ok(richiesta.input.includes("cambi_di_stato"));
-  assert.deepEqual(archivio.ricerche, [
-    { id: 1, fonteId: 1, avviataIl: ORA, parallelRunId: "trun_1", esito: "in_corso", errore: null, notizieCreate: 0, attiCreati: 0 },
+  assert.deepEqual(archivio.ricerche.filter((r) => r.tipo === "per_fonte"), [
+    { id: 1, tipo: "per_fonte", fonteId: 1, temaId: null, avviataIl: ORA, parallelRunId: "trun_1", esito: "in_corso", errore: null, notizieCreate: 0, attiCreati: 0 },
   ]);
 });
 
@@ -57,10 +58,12 @@ test("avvio: se Parallel rifiuta l'avvio, la Ricerca è fallita nel log con un m
 
   const esito = await avviaEsecuzione(deps);
 
-  assert.deepEqual(esito, { esito: "avviata", avviataIl: ORA, avviate: 0, fallite: 1, saltate: 0 });
-  assert.deepEqual(archivio.ricerche, [
+  assert.deepEqual(esito, { esito: "avviata", avviataIl: ORA, avviate: 0, fallite: 1, saltate: 1 });
+  assert.deepEqual(archivio.ricerche.filter((r) => r.tipo === "per_fonte"), [
     {
       id: 1,
+      tipo: "per_fonte",
+      temaId: null,
       fonteId: 1,
       avviataIl: ORA,
       parallelRunId: null,

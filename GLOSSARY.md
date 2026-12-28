@@ -25,7 +25,7 @@ Legame esplicito tra due Atti: *recepisce*, *modifica* o *sostituisce*.
 _Avoid_: Filiera, famiglia
 
 **Tema**:
-Etichetta libera e in crescita che descrive l'argomento di sostenibilità di un Atto (es. clima, rendicontazione). Non limita cosa viene monitorato: nuovi Temi possono emergere dalla scoperta di nuovi Atti.
+Etichetta libera e in crescita che descrive l'argomento di sostenibilità di un Atto (es. clima, rendicontazione). I Temi monitorati delimitano cosa cercano di nuovo le Ricerche (Notizie e Atti candidati) per Fonte; non limitano il monitoraggio degli Atti già seguiti, di cui si registrano sempre i cambi di Stato. Nuovi Temi possono emergere dalla scoperta di nuovi Atti.
 _Avoid_: Categoria, ambito
 
 **Criteri di applicabilità**:

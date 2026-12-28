@@ -15,12 +15,16 @@ export async function postgresDiProva(t: TestContext) {
     else process.env.DATABASE_URL = url;
   });
   // Esegue le query di produzione in una transazione Postgres in memoria.
-  t.mock.method(db, "batch", (query: readonly { toSQL(): { sql: string; params: unknown[] } }[]) =>
+  // Le query del query builder restituiscono le righe grezze; quelle di db.execute,
+  // come nel driver reale, un oggetto { rows }.
+  type Istruzione = { toSQL(): { sql: string; params: unknown[] } } | { getQuery(): { sql: string; params: unknown[] } };
+  t.mock.method(db, "batch", (query: readonly Istruzione[]) =>
     postgres.transaction(async (tx) => {
       const risultati = [];
       for (const istruzione of query) {
-        const { sql, params } = istruzione.toSQL();
-        risultati.push((await tx.query(sql, params)).rows);
+        const { sql, params } = "toSQL" in istruzione ? istruzione.toSQL() : istruzione.getQuery();
+        const { rows } = await tx.query(sql, params);
+        risultati.push("toSQL" in istruzione ? rows : { rows });
       }
       return risultati;
     }),
