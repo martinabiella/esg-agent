@@ -160,7 +160,8 @@ export class ArchivioFinto implements ArchivioEsecuzioni {
         );
         return atto ? [{ attoId: atto.id, oggetto }] : [];
       });
-      // Come il DB: solo Atti esistenti e non Non rilevanti; il primo collegamento vince.
+      // Come il DB: solo Atti esistenti e non Non rilevanti. Gli Atti del catalogo
+      // e quelli appena creati non si sovrappongono: un collegamento per Atto.
       const collegamenti = [...citati.filter((c) => this.atti.some((a) => a.id === c.attoId && !a.nonRilevante)), ...daNuovi].filter(
         (c, i, tutti) => tutti.findIndex((x) => x.attoId === c.attoId) === i,
       );

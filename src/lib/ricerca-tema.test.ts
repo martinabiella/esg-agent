@@ -268,6 +268,7 @@ test("fonte ufficiale: il prompt chiede lo Stato attuale in atti_candidati, quel
   await avviaEsecuzione(deps);
 
   assert.match(client.richieste[0].input, /quello attuale dell'atto secondo questa fonte/);
+  assert.match(client.richieste[0].input, /anche per gli atti soltanto citati, quando la fonte ne attesta lo stato/);
   assert.equal(client.richieste[1].input.includes("quello attuale dell'atto secondo questa fonte"), false);
 });
 

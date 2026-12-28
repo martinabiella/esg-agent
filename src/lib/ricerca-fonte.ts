@@ -157,7 +157,7 @@ export function istruzioni(
     `Elenca in atti_candidati solo gli atti normativi con identificativo ufficiale che sono l'oggetto di almeno un articolo, mai quelli soltanto citati come contesto, ognuno una sola volta anche se ne parlano più articoli, con i dati ricavati dal testo ufficiale quando lo trovi. Se due articoli sono in disaccordo su un dato (per esempio lo Stato), scegli la versione della fonte più autorevole e descrivi il disaccordo in discrepanze, indicando chi dice cosa. In da_notizia metti l'URL dell'articolo da cui hai preso i dati. Non elencare gli atti abrogati.`,
     `In cambi_di_stato elenca gli atti di cui la fonte riporta un nuovo stato dell'iter (per esempio «entrato in vigore», «modificato», «abrogato») con la data del cambio e l'identificativo ufficiale; anche gli atti abrogati vanno qui. Non indovinare: solo cambi che la fonte afferma e data alla mano.`,
     ...(fonte.tipo === "ufficiale"
-      ? [`In atti_candidati lo stato è quello attuale dell'atto secondo questa fonte: se la fonte attesta che un atto è ancora nello stesso stato, elencalo con quello stato, anche senza alcun cambio.`]
+      ? [`In atti_candidati lo stato è quello attuale dell'atto secondo questa fonte: se la fonte attesta che un atto è ancora nello stesso stato, elencalo con quello stato, anche senza alcun cambio. Questo vale anche per gli atti soltanto citati, quando la fonte ne attesta lo stato: servono a confermarlo, non diventano atti nuovi.`]
       : []),
     ...righeAmbito(ambito),
     ...righeCatalogo(settori, ambito),
@@ -437,6 +437,8 @@ export async function elaboraWebhook(evento: unknown, deps: DipendenzeRicerca): 
   }
   // Una Ricerca per Tema non porta articoli delle Fonti censite: sono già il
   // lavoro delle Ricerche per Fonte. Il prompt lo chiede, qui si garantisce.
+  // Prima di decidere gli Atti nuovi: un Atto nasce solo come oggetto di una
+  // Notizia che si salva (lo troverà comunque la Ricerca di quella Fonte).
   const perTema = risultato.metadata?.fonte_tipo === undefined && risultato.metadata?.tema_nome !== undefined;
   const dominiFonti = perTema ? await deps.archivio.dominiFonti() : [];
   const notizie = output.notizie.filter((n) => !dominiFonti.some((d) => appartieneAlDominio(n.url, d)));
