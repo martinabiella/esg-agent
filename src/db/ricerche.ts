@@ -39,9 +39,9 @@ export async function ultimaRicercaRiuscita(fonteId: number): Promise<Ricerca | 
   return riga?.ricerca ?? null;
 }
 
-// Come ultimaRicercaRiuscita, per le Ricerche per Tema (temaId null = la
-// Ricerca generale). Non c'è un URL che cambi: conta ogni Ricerca completata.
-export async function ultimaRicercaRiuscitaPerTema(temaId: number | null): Promise<Ricerca | null> {
+// Come ultimaRicercaRiuscita, per le Ricerche per Tema. Non c'è un URL che
+// cambi: conta ogni Ricerca completata.
+export async function ultimaRicercaRiuscitaPerTema(temaId: number): Promise<Ricerca | null> {
   const [riga] = await db
     .select()
     .from(esecuzioneRicerca)
@@ -49,7 +49,7 @@ export async function ultimaRicercaRiuscitaPerTema(temaId: number | null): Promi
       and(
         eq(esecuzioneRicerca.tipo, "per_tema"),
         eq(esecuzioneRicerca.esito, "completata"),
-        temaId === null ? isNull(esecuzioneRicerca.temaId) : eq(esecuzioneRicerca.temaId, temaId),
+        eq(esecuzioneRicerca.temaId, temaId),
       ),
     )
     .orderBy(desc(esecuzioneRicerca.avviataIl), desc(esecuzioneRicerca.id))
@@ -108,7 +108,8 @@ export async function ultimaEsecuzione({ soloFonti = false }: { soloFonti?: bool
 // con Criteri non confermati e Stato non confermato, da una Fonte; solo gli
 // Atti nati qui ricevono Settori (esistenti), Temi (creati se mancano, senza
 // distinguere le maiuscole); lo Stato iniziale dell'Atto nuovo non entra nello
-// storico. Si collegano alle Notizie solo Atti che esistono ancora e non sono Non rilevanti.
+// storico. Si collegano alle Notizie solo Atti che esistono ancora e non sono
+// Non rilevanti; ogni collegamento ricorda se l'Atto è l'oggetto della Notizia.
 async function completaRicerca(
   id: number,
   notizie: NotiziaDaSalvare[],
@@ -125,7 +126,7 @@ async function completaRicerca(
     url: n.url,
     riassunto: n.riassunto,
     segnala_novita: n.segnalaNovita,
-    atti: n.atti,
+    atti: n.atti.map((a) => ({ atto_id: a.attoId, oggetto: a.oggetto })),
     atti_nuovi: n.attiNuovi,
   }));
   const righeAtti = atti.map((a) => ({
@@ -215,7 +216,7 @@ async function completaRicerca(
     ), dati AS (
       SELECT * FROM jsonb_to_recordset(${JSON.stringify(righe)}::jsonb) AS n(
         titolo text, fonte text, data date, url text, riassunto text,
-        segnala_novita boolean, atti int[], atti_nuovi text[]
+        segnala_novita boolean, atti jsonb, atti_nuovi jsonb
       )
     ), nuove AS (
       INSERT INTO notizia (titolo, fonte, data, url, riassunto, provenienza_contenuti, segnala_novita)
@@ -225,19 +226,19 @@ async function completaRicerca(
       ON CONFLICT (url) DO NOTHING
       RETURNING id, url
     ), collegamenti AS (
-      INSERT INTO notizia_atto (notizia_id, atto_id)
-      SELECT nuove.id, atto.id
+      INSERT INTO notizia_atto (notizia_id, atto_id, oggetto)
+      SELECT nuove.id, atto.id, citato.oggetto
       FROM nuove
       JOIN dati ON dati.url = nuove.url
-      CROSS JOIN LATERAL unnest(dati.atti) AS citato(atto_id)
+      CROSS JOIN LATERAL jsonb_to_recordset(dati.atti) AS citato(atto_id int, oggetto boolean)
       JOIN atto_normativo atto ON atto.id = citato.atto_id AND NOT atto.non_rilevante
       ON CONFLICT DO NOTHING
     ), collegamenti_nuovi AS (
-      INSERT INTO notizia_atto (notizia_id, atto_id)
-      SELECT nuove.id, atto.id
+      INSERT INTO notizia_atto (notizia_id, atto_id, oggetto)
+      SELECT nuove.id, atto.id, citato.oggetto
       FROM nuove
       JOIN dati ON dati.url = nuove.url
-      CROSS JOIN LATERAL unnest(dati.atti_nuovi) AS citato(chiave)
+      CROSS JOIN LATERAL jsonb_to_recordset(dati.atti_nuovi) AS citato(chiave text, oggetto boolean)
       JOIN (
         SELECT id, identificativo_ufficiale, giurisdizione, non_rilevante FROM atto_normativo
         UNION ALL
@@ -323,9 +324,7 @@ async function apriEsecuzione({
         riferimento:
           r.fonte_id !== null
             ? { tipo: "fonte" as const, id: Number(r.fonte_id) }
-            : r.tema_id !== null
-              ? { tipo: "tema" as const, id: Number(r.tema_id) }
-              : { tipo: "generale" as const },
+            : { tipo: "tema" as const, id: Number(r.tema_id) },
         ricercaId: Number(r.id),
       })),
   };

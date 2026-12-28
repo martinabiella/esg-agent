@@ -10,7 +10,7 @@ export function riepilogoAgente(ultima: UltimaEsecuzione | null, adesso: Date): 
     esito: esitoEsecuzione(ultima, adesso),
     notizie: ultima.ricerche.reduce((n, r) => n + r.notizieCreate, 0),
     attiNuovi: ultima.ricerche.reduce((n, r) => n + r.attiCreati, 0),
-    // La barra conta solo le Fonti: Temi e generale restano nei totali sopra.
+    // La barra conta solo le Fonti: i Temi restano nei totali sopra.
     fonti: ultima.ricerche.filter((r) => r.tipo === "per_fonte").map((r) => r.esito === "completata"),
     prossima: dataEsteso(prossimaEsecuzione(adesso)),
   };

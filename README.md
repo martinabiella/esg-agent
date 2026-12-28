@@ -78,14 +78,16 @@ Il webhook non raggiunge `localhost`: in locale si prova con il client finto dei
 
 ### Atti nuovi dall'agente
 
-Oltre alle Notizie, l'output (schema v2) ha `atti_candidati`: un candidato per ogni atto con identificativo ufficiale citato negli articoli. `decidiAttiNuovi` (`src/lib/atti-nuovi.ts`, pura) decide quali diventano Atti, e `completaRicerca` (`src/db/ricerche.ts`) li scrive in un'unica istruzione insieme alle Notizie.
-- **Si crea l'Atto** solo con un identificativo ufficiale, se il catalogo non lo ha già (`trovaAttoCitato`: identificativo, poi titolo e Giurisdizione), se non è ambiguo, se non è un Atto Non rilevante e se supera `validaAtto` (Tipo coerente con la Giurisdizione, date, Soglie). Altrimenti non si crea nulla, il motivo va nel log del server e la Notizia resta col flag.
+Oltre alle Notizie, l'output (schema v2) ha `atti_candidati`: un candidato per ogni atto con identificativo ufficiale di cui parlano gli articoli. Dalla v4 ogni atto citato da una Notizia dice se è il suo **Atto oggetto** (`oggetto`: la norma di cui la Notizia riporta la novità) o se è solo citato come contesto. `decidiAttiNuovi` (`src/lib/atti-nuovi.ts`, pura) decide quali diventano Atti, e `completaRicerca` (`src/db/ricerche.ts`) li scrive in un'unica istruzione insieme alle Notizie.
+- **Si crea l'Atto** solo con un identificativo ufficiale, se è l'Atto oggetto di almeno una Notizia della Ricerca (niente cascata dagli atti solo citati), se il catalogo non lo ha già (`trovaAttoCitato`: identificativo, poi titolo e Giurisdizione), se non è ambiguo, se non è un Atto Non rilevante e se supera `validaAtto` (Tipo coerente con la Giurisdizione, date, Soglie). Altrimenti non si crea nulla, il motivo va nel log del server e la Notizia resta col flag.
 - **Come nasce.** Provenienza `agente`, Criteri non confermati, `fonte_id` della Fonte, `stato_confermato_il` vuoto.
 - **Settori e Temi.** I Settori sono solo quelli esistenti. Se nessuno corrisponde, l'Atto resta senza Settore (voluto: meglio un Atto da completare che perderlo) e compare nell'Avviso di conferma con il motivo «Settori da assegnare» fino all'assegnazione. Il controllo dei contenuti non rimuove questa segnalazione. Vale anche per l'Atto 67 (COM(2025)0984): resta da classificare, senza assegnare un Settore a caso. I Temi nuovi si creano, con nome unico senza distinguere le maiuscole. Al massimo 5 Temi per Atto.
 - **Unicità.** Per ogni Giurisdizione, il codice e l'indice di Postgres ignorano maiuscole, spazi, i prefissi italiani (`D.L.`, `D.Lgs.`, `L.`, anche con «n.»; non `D.P.R.`) e le varianti `final`/`definitivo`/`def.` delle proposte COM. L'indice impedisce duplicati anche con scritture simultanee. Se il catalogo contiene già duplicati, la migrazione si ferma: unire gli Atti conservando i collegamenti prima di riprovare.
 - **Origine e disaccordi** stanno in testa al summary (`src/lib/avviso-agente.ts`) e la scheda dell'Atto li mostra in riquadri a parte.
-- **Una Notizia che cita un Atto appena creato** si collega a lui e mantiene il flag di novità.
-- **Versioni dello schema.** I run avviati con la v1 o la v2 e conclusi dopo il deploy si leggono ancora (senza gli elenchi nuovi).
+- **Atti solo citati.** Si collegano alla Notizia se sono già nel catalogo (o creati dalla stessa Ricerca); se mancano si ignorano e non fanno segnalare una novità. Solo un Atto oggetto assente o ambiguo fa scattare «segnala una novità».
+- **Collegamenti.** `notizia_atto.oggetto` ricorda se l'Atto è l'oggetto della Notizia: `true`/`false` per i collegamenti dell'agente, vuoto per quelli fatti da una persona o prima della #75 (migrazione `0014_atto_oggetto`).
+- **Una Notizia che ha come oggetto un Atto appena creato** si collega a lui e mantiene il flag di novità.
+- **Versioni dello schema.** I run avviati con la v1, la v2 o la v3 e conclusi dopo il deploy si leggono ancora (senza gli elenchi nuovi). Prima della v4 ogni atto citato vale come oggetto, come allora, e il collegamento si salva con `oggetto` vuoto.
 
 ### Cambi di Stato dall'agente
 
@@ -103,7 +105,7 @@ Un'Esecuzione parte in due modi:
 - il pulsante «Avvia ricerca ora» nella pagina Fonti, per qualunque utente autenticato.
 
 Regole dell'Esecuzione:
-- **Tetto.** Partono al massimo `TETTO_RICERCHE` Ricerche: prima le Fonti ufficiali, poi le editoriali, poi la Ricerca generale e infine i Temi monitorati. A parità di gruppo partono prima le Ricerche mai partite e poi quelle partite meno di recente. Le altre sono registrate come «saltate per tetto».
+- **Tetto.** Partono al massimo `TETTO_RICERCHE` Ricerche: prima le Fonti ufficiali, poi le editoriali e infine i Temi monitorati (una Ricerca per Tema). Non c'è più una Ricerca generale (#75). Senza Fonti né Temi monitorati l'Esecuzione non parte. A parità di gruppo partono prima le Ricerche mai partite e poi quelle partite meno di recente. Le altre sono registrate come «saltate per tetto».
 - **Blocco dei nuovi avvii.** Se una Ricerca avviata da meno di 2 ore è ancora in corso, né il cron né il pulsante avviano un'altra Esecuzione. Dopo 2 ore la Ricerca non blocca più e risulta «Senza risposta» nel riepilogo, ma può ancora ricevere il risultato.
 - **Ritardi.** Dopo 48 ore, la prossima Esecuzione chiude solo le Ricerche senza un ID di run Parallel. Per le altre, un webhook in ritardo può ancora salvare le Notizie.
 - **Nessun retry.** Una Ricerca fallita si recupera all'Esecuzione successiva grazie alla finestra temporale.

@@ -9,7 +9,6 @@ import {
   type RicercaCandidata,
   avviaEsecuzione,
   candidataFonte,
-  candidataGenerale,
   candidataTema,
   esitoEsecuzione,
   scegliRicerche,
@@ -31,10 +30,8 @@ function fonte(id: number, tipo: FonteDaControllare["tipo"], ultimaPartitaIl: st
 const candidate = (fonti: FonteDaControllare[]): RicercaCandidata[] => fonti.map(candidataFonte);
 const tema = (id: number, ultimaPartitaIl: string | null): RicercaCandidata =>
   candidataTema({ id, nome: `Tema ${id}`, descrizione: "", ultimaPartitaIl: ultimaPartitaIl === null ? null : new Date(ultimaPartitaIl) });
-const generale = (): RicercaCandidata => candidataGenerale();
-// Id per riconoscere le Ricerche: f1 = Fonte 1, t1 = Tema 1, g = generale.
-const sigla = (r: RicercaCandidata) =>
-  r.riferimento.tipo === "generale" ? "g" : `${r.riferimento.tipo === "fonte" ? "f" : "t"}${r.riferimento.id}`;
+// Id per riconoscere le Ricerche: f1 = Fonte 1, t1 = Tema 1.
+const sigla = (r: RicercaCandidata) => `${r.riferimento.tipo === "fonte" ? "f" : "t"}${r.riferimento.id}`;
 
 test("scegliRicerche: oltre il tetto partono prima le Fonti ufficiali, le altre sono saltate", () => {
   const fonti = [
@@ -71,17 +68,16 @@ test("scegliRicerche: entro il tetto partono tutte", () => {
   assert.deepEqual(scelta.saltate, []);
 });
 
-test("scegliRicerche: dopo le Fonti ufficiali e le editoriali viene la Ricerca generale, poi i Temi", () => {
+test("scegliRicerche: dopo le Fonti ufficiali e le editoriali vengono i Temi", () => {
   const ricerche = [
-    generale(),
     tema(1, null),
     ...candidate([fonte(1, "editoriale", null), fonte(2, "ufficiale", null)]),
     tema(2, null),
   ];
 
-  const scelta = scegliRicerche(ricerche, 4);
+  const scelta = scegliRicerche(ricerche, 3);
 
-  assert.deepEqual(scelta.daAvviare.map(sigla), ["f2", "f1", "g", "t1"]);
+  assert.deepEqual(scelta.daAvviare.map(sigla), ["f2", "f1", "t1"]);
   assert.deepEqual(scelta.saltate.map(sigla), ["t2"]);
 });
 
@@ -113,7 +109,7 @@ test("avviaEsecuzione: le Fonti oltre il tetto sono registrate come saltate per 
 
   const esito = await avviaEsecuzione(deps);
 
-  assert.deepEqual(esito, { esito: "avviata", avviataIl: ORA, avviate: 2, fallite: 0, saltate: 2 });
+  assert.deepEqual(esito, { esito: "avviata", avviataIl: ORA, avviate: 2, fallite: 0, saltate: 1 });
   assert.deepEqual(client.richieste.map((r) => r.metadata.fonte_id), [1, 3]);
   assert.deepEqual(
     archivio.ricerche.map((r) => [r.fonteId, r.esito, r.parallelRunId, r.avviataIl]),
@@ -121,8 +117,6 @@ test("avviaEsecuzione: le Fonti oltre il tetto sono registrate come saltate per 
       [1, "in_corso", "trun_1", ORA],
       [3, "in_corso", "trun_2", ORA],
       [2, "saltata_per_tetto", null, ORA],
-      // La Ricerca generale resta fuori dal tetto, dopo le Fonti.
-      [null, "saltata_per_tetto", null, ORA],
     ],
   );
 });
@@ -140,8 +134,8 @@ test("avviaEsecuzione: una Fonte che fallisce non impedisce l'avvio delle altre"
 
   const esito = await avviaEsecuzione(deps);
 
-  assert.deepEqual(esito, { esito: "avviata", avviataIl: ORA, avviate: 3, fallite: 2, saltate: 0 });
-  assert.deepEqual(client.richieste.map((r) => r.metadata.fonte_id), [1, 4, undefined]);
+  assert.deepEqual(esito, { esito: "avviata", avviataIl: ORA, avviate: 2, fallite: 2, saltate: 0 });
+  assert.deepEqual(client.richieste.map((r) => r.metadata.fonte_id), [1, 4]);
   assert.deepEqual(
     archivio.ricerche.map((r) => [r.fonteId, r.esito, r.errore]),
     [
@@ -149,7 +143,6 @@ test("avviaEsecuzione: una Fonte che fallisce non impedisce l'avvio delle altre"
       [2, "fallita", "Parallel non ha avviato la Ricerca: troppe richieste, riprova più tardi."],
       [3, "fallita", "Errore imprevisto: la Ricerca non è partita."],
       [4, "in_corso", null],
-      [null, "in_corso", null],
     ],
   );
 });
@@ -182,8 +175,8 @@ test("avviaEsecuzione: con un'esecuzione in corso un nuovo avvio non registra Ri
   const esito = await avviaEsecuzione(deps);
 
   assert.deepEqual(esito, { esito: "gia_in_corso", inCorsoDal: primoAvvio });
-  assert.equal(client.richieste.length, 3);
-  assert.equal(archivio.ricerche.length, 3);
+  assert.equal(client.richieste.length, 2);
+  assert.equal(archivio.ricerche.length, 2);
 });
 
 test("avviaEsecuzione: basta una Ricerca ancora in corso per bloccare un nuovo avvio", async () => {
@@ -196,7 +189,7 @@ test("avviaEsecuzione: basta una Ricerca ancora in corso per bloccare un nuovo a
   const esito = await avviaEsecuzione(deps);
 
   assert.equal(esito.esito, "gia_in_corso");
-  assert.equal(client.richieste.length, 3);
+  assert.equal(client.richieste.length, 2);
 });
 
 test("avviaEsecuzione: una Ricerca in corso da più di 2 ore non blocca un nuovo avvio e resta aperta", async () => {
@@ -207,14 +200,12 @@ test("avviaEsecuzione: una Ricerca in corso da più di 2 ore non blocca un nuovo
 
   const esito = await avviaEsecuzione(deps);
 
-  assert.deepEqual(esito, { esito: "avviata", avviataIl: ORA, avviate: 2, fallite: 0, saltate: 0 });
-  assert.equal(client.richieste.length, 4);
+  assert.deepEqual(esito, { esito: "avviata", avviataIl: ORA, avviate: 1, fallite: 0, saltate: 0 });
+  assert.equal(client.richieste.length, 2);
   assert.deepEqual(
     archivio.ricerche.map((r) => [r.avviataIl, r.esito]),
     [
       [primoAvvio, "in_corso"],
-      [primoAvvio, "in_corso"],
-      [ORA, "in_corso"],
       [ORA, "in_corso"],
     ],
   );
@@ -235,8 +226,6 @@ test("avviaEsecuzione: dopo 48 ore chiude le Ricerche rimaste senza run Parallel
     [
       [scaduta, "fallita", "Il risultato della Ricerca non è mai arrivato."],
       [recente, "in_corso", null],
-      [recente, "in_corso", null],
-      [ORA, "in_corso", null],
       [ORA, "in_corso", null],
     ],
   );
@@ -271,7 +260,7 @@ test("avviaEsecuzione: un webhook oltre le 48 ore salva ancora il risultato di u
     attiCreati: 0,
     cambiDiStato: 0,
   });
-  assert.deepEqual(archivio.ricerche.map((r) => r.esito), ["completata", "in_corso", "in_corso", "in_corso"]);
+  assert.deepEqual(archivio.ricerche.map((r) => r.esito), ["completata", "in_corso"]);
   assert.deepEqual(archivio.notizie.map((n) => n.url), ["https://fonte1.example/notizia"]);
 });
 
@@ -286,31 +275,27 @@ function conTemi(nomi: string[], tetto = 20) {
 const riepilogo = (archivio: ReturnType<typeof dipendenze>["archivio"]) =>
   archivio.ricerche.map((r) => [r.tipo, r.fonteId, r.temaId, r.esito, r.avviataIl]);
 
-test("avviaEsecuzione: con zero Fonti e almeno un Tema l'esecuzione parte, con la generale prima dei Temi", async () => {
+test("avviaEsecuzione: con zero Fonti e almeno un Tema l'esecuzione parte, una Ricerca per Tema", async () => {
   const { archivio, client, deps } = conTemi(["Clima"]);
 
   const esito = await avviaEsecuzione(deps);
 
-  assert.deepEqual(esito, { esito: "avviata", avviataIl: ORA, avviate: 2, fallite: 0, saltate: 0 });
-  assert.equal(client.richieste.length, 2);
-  assert.deepEqual(riepilogo(archivio), [
-    ["per_tema", null, null, "in_corso", ORA],
-    ["per_tema", null, 1, "in_corso", ORA],
-  ]);
+  assert.deepEqual(esito, { esito: "avviata", avviataIl: ORA, avviate: 1, fallite: 0, saltate: 0 });
+  assert.equal(client.richieste.length, 1);
+  assert.deepEqual(riepilogo(archivio), [["per_tema", null, 1, "in_corso", ORA]]);
 });
 
-test("avviaEsecuzione: oltre il tetto partono Fonti, poi la generale, poi i Temi; le altre sono saltate per tetto con il loro Tema", async () => {
-  const { archivio, client, deps } = conTemi(["Clima", "Acqua", "Rifiuti"], 4);
+test("avviaEsecuzione: oltre il tetto partono le Fonti, poi i Temi; gli altri sono saltati per tetto con il loro Tema", async () => {
+  const { archivio, client, deps } = conTemi(["Clima", "Acqua", "Rifiuti"], 3);
   archivio.fonti = [fonte(1, "editoriale", null), fonte(2, "ufficiale", null)];
 
   const esito = await avviaEsecuzione(deps);
 
-  assert.deepEqual(esito, { esito: "avviata", avviataIl: ORA, avviate: 4, fallite: 0, saltate: 2 });
-  assert.equal(client.richieste.length, 4);
+  assert.deepEqual(esito, { esito: "avviata", avviataIl: ORA, avviate: 3, fallite: 0, saltate: 2 });
+  assert.equal(client.richieste.length, 3);
   assert.deepEqual(riepilogo(archivio), [
     ["per_fonte", 2, null, "in_corso", ORA],
     ["per_fonte", 1, null, "in_corso", ORA],
-    ["per_tema", null, null, "in_corso", ORA],
     ["per_tema", null, 1, "in_corso", ORA],
     ["per_tema", null, 2, "saltata_per_tetto", ORA],
     ["per_tema", null, 3, "saltata_per_tetto", ORA],
@@ -318,14 +303,14 @@ test("avviaEsecuzione: oltre il tetto partono Fonti, poi la generale, poi i Temi
 });
 
 test("avviaEsecuzione: i Temi saltati una settimana passano davanti la successiva", async () => {
-  const { archivio, client, deps } = conTemi(["Clima", "Acqua"], 2);
+  const { archivio, client, deps } = conTemi(["Clima", "Acqua"], 1);
   const prima = new Date(ORA.getTime() - 7 * 24 * ORE(1));
   await avviaEsecuzione({ ...deps, ora: () => prima });
   for (const r of archivio.ricerche) if (r.esito === "in_corso") r.esito = "completata";
 
   await avviaEsecuzione(deps);
 
-  // Parte sempre la generale; prima esecuzione: il Tema 1, ora tocca al Tema 2.
+  // Prima esecuzione: il Tema 1, ora tocca al Tema 2.
   assert.deepEqual(client.richieste.flatMap((r) => (r.metadata.tema_id === undefined ? [] : [r.metadata.tema_id])), [1, 2]);
 });
 
@@ -337,12 +322,12 @@ test("avviaEsecuzione: un'esecuzione in corso con sole Ricerche per Tema blocca 
   const esito = await avviaEsecuzione(deps);
 
   assert.deepEqual(esito, { esito: "gia_in_corso", inCorsoDal: primoAvvio });
-  assert.equal(client.richieste.length, 2);
-  assert.equal(archivio.ricerche.length, 2);
+  assert.equal(client.richieste.length, 1);
+  assert.equal(archivio.ricerche.length, 1);
 });
 
 test("avviaEsecuzione: l'errore di una Ricerca per Tema non ferma le altre", async () => {
-  const { archivio, client, deps } = conTemi(["Clima", "Acqua"]);
+  const { archivio, client, deps } = conTemi(["Clima", "Acqua", "Rifiuti"]);
   client.falliscePer.set("Clima", new ErroreParallel(429, "Too many requests"));
   const originale = archivio.ultimaRicercaRiuscitaPerTema.bind(archivio);
   archivio.ultimaRicercaRiuscitaPerTema = async (temaId) => {
@@ -355,18 +340,16 @@ test("avviaEsecuzione: l'errore di una Ricerca per Tema non ferma le altre", asy
   assert.deepEqual(esito, { esito: "avviata", avviataIl: ORA, avviate: 1, fallite: 2, saltate: 0 });
   assert.deepEqual(
     archivio.ricerche.map((r) => [r.temaId, r.esito]),
-    [[null, "in_corso"], [1, "fallita"], [2, "fallita"]],
+    [[1, "fallita"], [2, "fallita"], [3, "in_corso"]],
   );
 });
 
-test("avviaEsecuzione: con zero Fonti e zero Temi parte la sola Ricerca generale", async () => {
+test("avviaEsecuzione: senza Fonti né Temi monitorati non registra nulla e non chiama Parallel", async () => {
   const { archivio, client, deps } = dipendenze();
 
-  const esito = await avviaEsecuzione(deps);
-
-  assert.deepEqual(esito, { esito: "avviata", avviataIl: ORA, avviate: 1, fallite: 0, saltate: 0 });
-  assert.equal(client.richieste.length, 1);
-  assert.deepEqual(archivio.ricerche.map((r) => [r.tipo, r.fonteId, r.temaId, r.esito]), [["per_tema", null, null, "in_corso"]]);
+  assert.deepEqual(await avviaEsecuzione(deps), { esito: "nessuna_fonte" });
+  assert.deepEqual(archivio.ricerche, []);
+  assert.deepEqual(client.richieste, []);
 });
 
 // ---- Esito dell'ultima esecuzione (accanto al pulsante «Avvia ricerca ora») ----
@@ -375,13 +358,13 @@ function ricerca(fonte: string | null, esito: EsitoRicerca, notizieCreate = 0, a
   return { tipo: "per_fonte" as const, fonte, esito, notizieCreate, attiCreati };
 }
 
-// nome null = la Ricerca generale.
+// nome null = Tema eliminato (o, nelle Esecuzioni prima della #75, la Ricerca generale).
 function ricercaTema(nome: string | null, esito: EsitoRicerca, notizieCreate = 0, attiCreati = 0) {
   return { tipo: "per_tema" as const, fonte: nome, esito, notizieCreate, attiCreati };
 }
 
-test("esitoEsecuzione: le Ricerche per Tema e la generale compaiono nel conteggio", () => {
-  const ricerche = [ricerca("A", "completata", 2), ricercaTema("Clima", "completata", 1, 1), ricercaTema(null, "completata", 0)];
+test("esitoEsecuzione: le Ricerche per Tema compaiono nel conteggio", () => {
+  const ricerche = [ricerca("A", "completata", 2), ricercaTema("Clima", "completata", 1, 1), ricercaTema("Acqua", "completata", 0)];
 
   assert.deepEqual(esitoEsecuzione({ avviataIl: ORA, ricerche }, ORA), {
     stato: "completata",
@@ -390,7 +373,7 @@ test("esitoEsecuzione: le Ricerche per Tema e la generale compaiono nel conteggi
   });
 });
 
-test("esitoEsecuzione: una Ricerca per Tema fallita o saltata per tetto è nominata, la generale è «Ricerca generale»", () => {
+test("esitoEsecuzione: una Ricerca per Tema fallita o saltata per tetto è nominata; senza nome è «Tema eliminato»", () => {
   const ricerche = [
     ricerca("A", "completata", 1),
     ricercaTema("Clima", "fallita"),
@@ -401,7 +384,7 @@ test("esitoEsecuzione: una Ricerca per Tema fallita o saltata per tetto è nomin
   assert.deepEqual(esitoEsecuzione({ avviataIl: ORA, ricerche }, ORA), {
     stato: "fonti_non_leggibili",
     avviataIl: ORA,
-    descrizione: "1 Fonte controllata e 0 Ricerche per Tema, 1 Notizia nuova, 0 Atti nuovi. Non leggibili: Clima, Ricerca generale. 1 Ricerca saltata per tetto.",
+    descrizione: "1 Fonte controllata e 0 Ricerche per Tema, 1 Notizia nuova, 0 Atti nuovi. Non leggibili: Clima, Tema eliminato. 1 Ricerca saltata per tetto.",
   });
 });
 
@@ -480,14 +463,13 @@ test("avviaEsecuzione: se il run partito su Parallel non si registra, la Ricerca
 
   const esito = await avviaEsecuzione(deps);
 
-  assert.deepEqual(esito, { esito: "avviata", avviataIl: ORA, avviate: 2, fallite: 1, saltate: 0 });
-  assert.equal(client.richieste.length, 3);
+  assert.deepEqual(esito, { esito: "avviata", avviataIl: ORA, avviate: 1, fallite: 1, saltate: 0 });
+  assert.equal(client.richieste.length, 2);
   assert.deepEqual(
     archivio.ricerche.map((r) => [r.fonteId, r.esito, r.errore]),
     [
       [1, "fallita", "La Ricerca è partita su Parallel ma non è stato possibile registrarla: il risultato andrà perso."],
       [2, "in_corso", null],
-      [null, "in_corso", null],
     ],
   );
 });

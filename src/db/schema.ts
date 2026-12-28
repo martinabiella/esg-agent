@@ -275,6 +275,10 @@ export const notiziaAtto = pgTable(
       .references(() => attoNormativo.id, { onDelete: "cascade" }),
     // Quando una persona ha controllato l'Atto a proposito di questa Notizia: null = da controllare.
     controllataIl: timestamp("controllata_il"),
+    // Atto oggetto: la Notizia parla di questo Atto (true) o lo cita soltanto
+    // (false). null = non si sa: collegamenti fatti da una persona o prima
+    // della #75.
+    oggetto: boolean("oggetto"),
   },
   (t) => [primaryKey({ columns: [t.notiziaId, t.attoId] })],
 );

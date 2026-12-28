@@ -4,7 +4,7 @@
 // Vocabolario: vedi GLOSSARY.md
 
 import { type CriteriSoglie, validaAtto } from "./atto";
-import { type AttoCatalogo, chiaveAtto, chiaveTitoloAtto, trovaAttoCitato } from "./atto-citato";
+import { type AttoCatalogo, type AttoCitato, chiaveAtto, chiaveTitoloAtto, trovaAttoCitato } from "./atto-citato";
 import { componiSummaryAgente } from "./avviso-agente";
 import type { AttoCandidato } from "./output-ricerca";
 import type { GiurisdizioneAtto, TipoAtto } from "./tipi-atto";
@@ -57,9 +57,19 @@ function idSettori(candidato: AttoCandidato, settori: readonly SettoreCatalogo[]
   return [...new Set(ids)];
 }
 
+// Il candidato è l'Atto di cui parla almeno una di queste citazioni.
+function eOggetto(candidato: AttoCandidato, identificativo: string, oggetti: readonly AttoCitato[]): boolean {
+  const comeCatalogo: AttoCatalogo[] = [
+    { id: 0, titolo: candidato.titolo, identificativoUfficiale: identificativo, giurisdizione: candidato.giurisdizione, nonRilevante: false },
+  ];
+  return oggetti.some((o) => trovaAttoCitato(o, comeCatalogo).esito === "collegato");
+}
+
 // Un candidato diventa Atto solo con un identificativo ufficiale, se il catalogo
-// non lo ha già (nemmeno come Non rilevante), se non è ambiguo e se supera
-// validaAtto. Altrimenti non si crea nulla: resta la Notizia, col suo flag.
+// non lo ha già (nemmeno come Non rilevante), se è l'oggetto di almeno una
+// Notizia (Atto oggetto: niente cascata dagli atti solo citati), se non è
+// ambiguo e se supera validaAtto. Altrimenti non si crea nulla: resta la
+// Notizia, col suo flag.
 export function decidiAttiNuovi(
   candidati: readonly AttoCandidato[],
   atti: readonly AttoCatalogo[],
@@ -67,6 +77,8 @@ export function decidiAttiNuovi(
   ora: Date,
   // Nomi dei Temi monitorati: gli unici che un Atto nuovo può ricevere.
   temi: readonly string[],
+  // Gli atti citati dalle Notizie come loro oggetto.
+  oggetti: readonly AttoCitato[],
 ): DecisioneAttiNuovi {
   const oggi = ora.toISOString().slice(0, 10);
   const daCreare: AttoDaCreare[] = [];
@@ -91,6 +103,7 @@ export function decidiAttiNuovi(
       visti.add(chiave);
       return;
     }
+    if (!eOggetto(c, identificativo, oggetti)) return scarta("solo citato: non è l'oggetto di nessuna Notizia");
     if (esito.esito === "ambiguo") return scarta("il catalogo ha più Atti che potrebbero coincidere (ambiguo)");
 
     if (c.stato === "abrogato") return scarta("Atto già abrogato");

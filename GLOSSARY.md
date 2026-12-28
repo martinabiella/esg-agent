@@ -56,6 +56,10 @@ _Avoid_: Eccezione, forzatura
 Un singolo articolo (titolo, chi l'ha pubblicato, data, URL, riassunto) collegato a zero, uno o più Atti normativi. È solo un riferimento: non modifica mai un Atto. Può *segnalare una novità* (suggerisce modifiche a un Atto esistente o discute una nuova normativa): in quel caso entra nell'Avviso di conferma e una persona controlla a mano l'Atto e lo modifica. Se la normativa discussa non è ancora nel catalogo e non ha un identificativo ufficiale, una persona può creare l'Atto a partire dalla Notizia.
 _Avoid_: Articolo, news, feed
 
+**Atto oggetto**:
+L'Atto di cui una Notizia parla: la norma di cui riporta la novità, di solito uno, al massimo due. Gli altri Atti che la Notizia nomina sono solo *citati* (norme modificate, abrogate, recepite o di riferimento): si collegano alla Notizia se sono già nel catalogo, ma l'agente non li crea e non fanno segnalare una novità. Solo un Atto oggetto di almeno una Notizia può diventare un Atto nuovo.
+_Avoid_: Atto principale, atto citato (per l'oggetto)
+
 **Novità**:
 Un cambiamento rilevato dall'agente (nuovo Atto, cambio di Stato, nuova Notizia collegata) pubblicato subito nel catalogo e mostrato in dashboard. Non richiede approvazione. Il cambio di Stato viene rilevato solo da una Fonte ufficiale.
 _Avoid_: Aggiornamento, alert, coda di revisione

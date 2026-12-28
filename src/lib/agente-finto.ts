@@ -6,14 +6,14 @@ import { type AttoCatalogo, chiaveAtto } from "./atto-citato";
 import type { CambioApplicato, StatoAtto, StatoConfermato } from "./cambi-di-stato";
 import type { ArchivioEsecuzioni, DipendenzeEsecuzione, FonteDaControllare, NuovaEsecuzione, RiferimentoRicerca } from "./esecuzione";
 import type { ClientParallel, RichiestaTaskRun, RisultatoTaskRun } from "./parallel";
-import { type EsitoRicerca, type NotiziaDaSalvare, type SettoreConDescrizione, type TemaAmbito, dominio } from "./ricerca-fonte";
+import { type CollegamentoAtto, type EsitoRicerca, type NotiziaDaSalvare, type SettoreConDescrizione, type TemaAmbito, dominio } from "./ricerca-fonte";
 
 export const ORA = new Date("2026-11-19T06:00:00Z");
 
 export type RicercaFinta = {
   id: number;
   fonteId: number | null;
-  // Id del Tema; null per una Ricerca per Fonte e per la generale (tipo "per_tema").
+  // Id del Tema; null per una Ricerca per Fonte.
   temaId: number | null;
   tipo: "per_fonte" | "per_tema";
   avviataIl: Date;
@@ -24,13 +24,18 @@ export type RicercaFinta = {
   attiCreati: number;
 };
 
-// Salvata: i collegamenti agli Atti nuovi sono già risolti in `atti`.
-export type NotiziaFinta = Omit<NotiziaDaSalvare, "attiNuovi"> & { id: number };
+// Salvata: i collegamenti agli Atti nuovi sono già risolti in `collegamenti`;
+// `atti` sono i soli id, per confronti brevi.
+export type NotiziaFinta = Omit<NotiziaDaSalvare, "atti" | "attiNuovi"> & {
+  id: number;
+  atti: number[];
+  collegamenti: CollegamentoAtto[];
+};
 
 export class ArchivioFinto implements ArchivioEsecuzioni {
   // I Temi monitorati con il loro id, per la scoperta.
   temiConId: { id: number; nome: string; descrizione: string }[] = [];
-  ultimaRiuscitaTema = new Map<number | null, Date>();
+  ultimaRiuscitaTema = new Map<number, Date>();
   fonti: FonteDaControllare[] = [];
   ricerche: RicercaFinta[] = [];
   notizie: NotiziaFinta[] = [];
@@ -51,7 +56,7 @@ export class ArchivioFinto implements ArchivioEsecuzioni {
     return this.temiConId.map((t) => ({ ...t, ultimaPartitaIl: this.ultimaPartitaDi(t.id) }));
   }
   // Avvio dell'ultima Ricerca per Tema partita davvero (non saltata per tetto).
-  private ultimaPartitaDi(temaId: number | null) {
+  private ultimaPartitaDi(temaId: number) {
     const partite = this.ricerche.filter((r) => r.tipo === "per_tema" && r.temaId === temaId && r.esito !== "saltata_per_tetto");
     return partite.length === 0 ? null : new Date(Math.max(...partite.map((r) => r.avviataIl.getTime())));
   }
@@ -94,7 +99,7 @@ export class ArchivioFinto implements ArchivioEsecuzioni {
   async ultimaRicercaRiuscita(fonteId: number) {
     return this.ultimaRiuscita.get(fonteId) ?? null;
   }
-  async ultimaRicercaRiuscitaPerTema(temaId: number | null) {
+  async ultimaRicercaRiuscitaPerTema(temaId: number) {
     return this.ultimaRiuscitaTema.get(temaId) ?? null;
   }
   async assegnaRun(ricercaId: number, runId: string) {
@@ -148,15 +153,18 @@ export class ArchivioFinto implements ArchivioEsecuzioni {
     }
 
     const nuove = notizie.filter((n) => !this.notizie.some((e) => e.url === n.url));
-    for (const { attiNuovi, ...n } of nuove) {
-      const daNuovi = this.atti.filter(
-        (a) =>
-          !a.nonRilevante &&
-          a.identificativoUfficiale !== null &&
-          attiNuovi.includes(chiaveAtto(a.identificativoUfficiale, a.giurisdizione)),
+    for (const { attiNuovi, atti: citati, ...n } of nuove) {
+      const daNuovi = attiNuovi.flatMap(({ chiave, oggetto }) => {
+        const atto = this.atti.find(
+          (a) => !a.nonRilevante && a.identificativoUfficiale !== null && chiaveAtto(a.identificativoUfficiale, a.giurisdizione) === chiave,
+        );
+        return atto ? [{ attoId: atto.id, oggetto }] : [];
+      });
+      // Come il DB: solo Atti esistenti e non Non rilevanti; il primo collegamento vince.
+      const collegamenti = [...citati.filter((c) => this.atti.some((a) => a.id === c.attoId && !a.nonRilevante)), ...daNuovi].filter(
+        (c, i, tutti) => tutti.findIndex((x) => x.attoId === c.attoId) === i,
       );
-      const collegati = [...new Set([...n.atti, ...daNuovi.map((a) => a.id)])];
-      this.notizie.push({ ...n, atti: collegati, id: this.notizie.length + 1 });
+      this.notizie.push({ ...n, atti: collegamenti.map((c) => c.attoId), collegamenti, id: this.notizie.length + 1 });
     }
     let cambiDiStato = 0;
     for (const c of [...cambi].sort((a, b) => a.data.localeCompare(b.data))) {

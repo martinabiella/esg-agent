@@ -23,8 +23,7 @@ const EUR_LEX: FonteDaControllare = {
   ultimaPartitaIl: null,
 };
 
-// Un'esecuzione con la sola Fonte EUR-Lex: col tetto a 1 la Ricerca generale
-// resta fuori (saltata per tetto) e non chiama Parallel.
+// Un'esecuzione con la sola Fonte EUR-Lex.
 function conEurLex() {
   const ambiente = dipendenze(1);
   ambiente.archivio.fonti = [EUR_LEX];
@@ -43,7 +42,7 @@ test("avvio: parte su Parallel dalla finestra della Fonte e la Ricerca in corso 
   assert.deepEqual(richiesta.source_policy, { include_domains: ["eur-lex.europa.eu"], after_date: "2026-11-12" });
   assert.deepEqual(richiesta.task_spec.output_schema, { type: "json", json_schema: schemaOutputParallel() });
   assert.deepEqual(richiesta.webhook, { url: deps.urlWebhook, event_types: ["task_run.status"] });
-  assert.deepEqual(richiesta.metadata, { fonte_id: 1, fonte_nome: "EUR-Lex", fonte_tipo: "ufficiale", versione_schema: 3 });
+  assert.deepEqual(richiesta.metadata, { fonte_id: 1, fonte_nome: "EUR-Lex", fonte_tipo: "ufficiale", versione_schema: 4 });
   assert.ok(richiesta.input.includes("EUR-Lex") && richiesta.input.includes("https://eur-lex.europa.eu/"));
   assert.ok(richiesta.input.includes("2026-11-12"));
   assert.ok(richiesta.input.includes("cambi_di_stato"));
@@ -58,7 +57,7 @@ test("avvio: se Parallel rifiuta l'avvio, la Ricerca è fallita nel log con un m
 
   const esito = await avviaEsecuzione(deps);
 
-  assert.deepEqual(esito, { esito: "avviata", avviataIl: ORA, avviate: 0, fallite: 1, saltate: 1 });
+  assert.deepEqual(esito, { esito: "avviata", avviataIl: ORA, avviate: 0, fallite: 1, saltate: 0 });
   assert.deepEqual(archivio.ricerche.filter((r) => r.tipo === "per_fonte"), [
     {
       id: 1,
@@ -95,7 +94,7 @@ test("avvio: un errore del servizio Parallel non mostra codici agli utenti", asy
 
 // ---- Webhook ----
 
-const METADATI_EUR_LEX = { fonte_id: 1, fonte_nome: "EUR-Lex", fonte_tipo: "ufficiale", versione_schema: 3 };
+const METADATI_EUR_LEX = { fonte_id: 1, fonte_nome: "EUR-Lex", fonte_tipo: "ufficiale", versione_schema: 4 };
 
 function notiziaOutput(modifiche: Record<string, unknown> = {}) {
   return {
@@ -140,6 +139,7 @@ test("elaboraWebhook: run completato con output valido, salva le Notizie e chiud
         riassunto: "La Commissione propone di rinviare gli obblighi.",
         segnalaNovita: false,
         atti: [],
+        collegamenti: [],
       },
     ],
   );
@@ -155,7 +155,7 @@ test("elaboraWebhook: output non valido, nessuna scrittura e Ricerca fallita nel
   assert.equal(esito.esito, "fallita");
   assert.deepEqual(archivio.notizie, []);
   assert.equal(archivio.ricerche[0].esito, "fallita");
-  assert.match(archivio.ricerche[0].errore ?? "", /non rispetta lo schema \(v3\): notizie/);
+  assert.match(archivio.ricerche[0].errore ?? "", /non rispetta lo schema \(v4\): notizie/);
 });
 
 test("elaboraWebhook: una Notizia non valida si scarta, le altre si salvano e la Ricerca è completata", async () => {
@@ -186,7 +186,7 @@ test("elaboraWebhook: un risultato prodotto con un'altra versione dello schema n
 
   const esito = await elaboraWebhook(eventoCompletato("trun_1"), deps);
 
-  const errore = "La Ricerca è stata avviata con un'altra versione dello schema dei risultati (ora v3): il risultato non è stato letto.";
+  const errore = "La Ricerca è stata avviata con un'altra versione dello schema dei risultati (ora v4): il risultato non è stato letto.";
   assert.deepEqual(esito, { esito: "fallita", errore });
   assert.deepEqual(archivio.notizie, []);
   assert.equal(archivio.ricerche[0].errore, errore);
@@ -228,8 +228,9 @@ const CATALOGO: AttoCatalogo[] = [
   { id: 10, titolo: "Decreto C.A.M.", identificativoUfficiale: null, giurisdizione: "italia", nonRilevante: false },
 ];
 
-function citato(identificativo: string | null, titolo: string, giurisdizione: "ue" | "italia" | null = null) {
-  return { identificativo_ufficiale: identificativo, titolo, giurisdizione };
+// Di default l'atto è l'oggetto della Notizia: con oggetto false è solo citato.
+function citato(identificativo: string | null, titolo: string, giurisdizione: "ue" | "italia" | null = null, oggetto = true) {
+  return { identificativo_ufficiale: identificativo, titolo, giurisdizione, oggetto };
 }
 
 test("elaboraWebhook: collega gli Atti presenti; assenti, ambigui o Non rilevanti restano senza collegamento", async () => {
@@ -390,6 +391,72 @@ test("elaboraWebhook: una norma citata solo per nome e non trovata non fa scatta
   );
 });
 
+test("elaboraWebhook: un atto solo citato si collega se è nel catalogo; se manca si ignora e non segnala novità", async () => {
+  const { archivio, deps } = await ricercaAvviata({
+    notizie: [
+      notiziaOutput({
+        url: "https://eur-lex.europa.eu/omnibus",
+        atti_citati: [citato("32022L2464", "CSRD", "ue", true), citato("32013L0034", "Direttiva contabile", "ue", false)],
+      }),
+      notiziaOutput({
+        url: "https://eur-lex.europa.eu/contesto",
+        atti_citati: [citato("32022L2464", "CSRD", "ue", false), citato(null, "Decreto CAM", "italia", false)],
+      }),
+    ],
+  });
+  archivio.atti = CATALOGO;
+
+  await elaboraWebhook(eventoCompletato("trun_1"), deps);
+
+  assert.deepEqual(
+    archivio.notizie.map((n) => [n.url.split("/").pop(), n.segnalaNovita, n.collegamenti]),
+    [
+      ["omnibus", false, [{ attoId: 7, oggetto: true }]],
+      ["contesto", false, [{ attoId: 7, oggetto: false }]],
+    ],
+  );
+});
+
+test("elaboraWebhook: lo stesso Atto citato due volte nella Notizia è oggetto se almeno una citazione lo dice", async () => {
+  const { archivio, deps } = await ricercaAvviata({
+    notizie: [
+      notiziaOutput({ atti_citati: [citato("32022L2464", "CSRD", "ue", false), citato("32022L2464", "Direttiva CSRD", "ue", true)] }),
+    ],
+  });
+  archivio.atti = CATALOGO;
+
+  await elaboraWebhook(eventoCompletato("trun_1"), deps);
+
+  assert.deepEqual(archivio.notizie[0].collegamenti, [{ attoId: 7, oggetto: true }]);
+});
+
+test("elaboraWebhook: un run avviato con lo schema v3 è leggibile; ogni atto citato vale come oggetto, senza saperlo", async () => {
+  const { archivio, deps } = await ricercaAvviata(
+    {
+      notizie: [
+        notiziaOutput({
+          atti_citati: [
+            { identificativo_ufficiale: "32022L2464", titolo: "CSRD", giurisdizione: "ue" },
+            { identificativo_ufficiale: "32024L1760", titolo: "CSDDD", giurisdizione: "ue" },
+          ],
+        }),
+      ],
+      atti_candidati: [candidatoOutput()],
+    },
+    { ...METADATI_EUR_LEX, versione_schema: 3 },
+  );
+  archivio.atti = CATALOGO;
+
+  const esito = await elaboraWebhook(eventoCompletato("trun_1"), deps);
+
+  assert.equal(esito.esito === "completata" && esito.attiCreati, 1);
+  assert.equal(archivio.notizie[0].segnalaNovita, true);
+  assert.deepEqual(archivio.notizie[0].collegamenti, [
+    { attoId: 7, oggetto: null },
+    { attoId: archivio.attiCreati[0].id, oggetto: null },
+  ]);
+});
+
 // ---- Atti nuovi (#45) ----
 
 const SETTORI = [
@@ -445,6 +512,23 @@ test("atti nuovi: Atto creato con la Fonte di origine, Notizia collegata e col f
   assert.equal(archivio.notizie[0].segnalaNovita, true);
   assert.deepEqual(archivio.notizie[0].atti, [atto.id]);
   assert.equal(archivio.ricerche[0].attiCreati, 1);
+});
+
+test("atti nuovi: un candidato solo citato, mai oggetto di una Notizia, non diventa Atto", async () => {
+  const { archivio, deps } = await conCatalogoDiSettori({
+    notizie: [
+      notiziaOutput({
+        url: "https://eur-lex.europa.eu/a",
+        atti_citati: [citato("32024L1760", "CSDDD", "ue"), citato("32022L2464", "CSRD", "ue", false)],
+      }),
+    ],
+    atti_candidati: [candidatoOutput(), candidatoOutput({ identificativo_ufficiale: "32022L2464", titolo: "Direttiva CSRD" })],
+  });
+
+  const esito = await elaboraWebhook(eventoCompletato("trun_1"), deps);
+
+  assert.deepEqual(esito, { esito: "completata", notizieCreate: 1, notizieScartate: 0, attiCreati: 1, cambiDiStato: 0 });
+  assert.deepEqual(archivio.attiCreati.map((a) => a.identificativoUfficiale), ["32024L1760"]);
 });
 
 test("atti nuovi: lo stesso candidato in un secondo run non crea un duplicato e la Notizia nuova si collega", async () => {
@@ -516,7 +600,10 @@ test("atti nuovi: un Atto Non rilevante del catalogo non viene riproposto", asyn
 
 test("atti nuovi: né Settori né Temi si creano, gli Atti ricevono solo i Temi monitorati", async () => {
   const { archivio, deps } = await conCatalogoDiSettori({
-    notizie: [notiziaCheCitaCsddd()],
+    notizie: [
+      notiziaCheCitaCsddd(),
+      notiziaOutput({ url: "https://eur-lex.europa.eu/b", atti_citati: [citato("32022L2464", "CSRD", "ue")] }),
+    ],
     atti_candidati: [
       candidatoOutput(),
       candidatoOutput({ identificativo_ufficiale: "32022L2464", titolo: "CSRD", temi: ["DUE DILIGENCE", "Rendicontazione"] }),

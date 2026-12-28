@@ -11,7 +11,7 @@ const notiziaValida = {
   pubblicata_da: " Il Sole 24 Ore ",
   riassunto: " La Commissione propone di rinviare di due anni. ",
   segnala_novita: true,
-  atti_citati: [{ identificativo_ufficiale: "32022L2464", titolo: "CSRD", giurisdizione: "ue" }],
+  atti_citati: [{ identificativo_ufficiale: "32022L2464", titolo: "CSRD", giurisdizione: "ue", oggetto: true }],
 };
 
 test("validaOutputRicerca: un output valido diventa l'elenco delle Notizie trovate, ripulito", () => {
@@ -25,7 +25,7 @@ test("validaOutputRicerca: un output valido diventa l'elenco delle Notizie trova
         pubblicataDa: "Il Sole 24 Ore",
         riassunto: "La Commissione propone di rinviare di due anni.",
         segnalaNovita: true,
-        attiCitati: [{ identificativoUfficiale: "32022L2464", titolo: "CSRD", giurisdizione: "ue" }],
+        attiCitati: [{ identificativoUfficiale: "32022L2464", titolo: "CSRD", giurisdizione: "ue", oggetto: true }],
       },
     ],
     scartate: [],
@@ -36,11 +36,26 @@ test("validaOutputRicerca: un output valido diventa l'elenco delle Notizie trova
   });
 });
 
+test("validaOutputRicerca: dalla v4 l'oggetto è obbligatorio; prima della v4 manca e vale null", () => {
+  const notizia = {
+    ...notiziaValida,
+    atti_citati: [{ identificativo_ufficiale: "32022L2464", titolo: "CSRD", giurisdizione: "ue" }],
+  };
+
+  const v4 = validaOutputRicerca({ notizie: [notizia] }, ORA);
+  assert.equal(v4.ok && v4.scartate.length, 1);
+
+  const v3 = validaOutputRicerca({ notizie: [notizia] }, ORA, 3);
+  assert.deepEqual(v3.ok && v3.notizie[0].attiCitati, [
+    { identificativoUfficiale: "32022L2464", titolo: "CSRD", giurisdizione: "ue", oggetto: null },
+  ]);
+});
+
 test("validaOutputRicerca: senza l'elenco delle Notizie l'output non è valido, motivo in italiano", () => {
   for (const contenuto of [null, "testo", { notizie: "x" }, {}]) {
     const esito = validaOutputRicerca(contenuto, ORA);
     assert.equal(esito.ok, false, JSON.stringify(contenuto));
-    if (!esito.ok) assert.match(esito.errore, /^Il risultato di Parallel non rispetta lo schema \(v3\):/);
+    if (!esito.ok) assert.match(esito.errore, /^Il risultato di Parallel non rispetta lo schema \(v4\):/);
   }
 });
 
@@ -126,7 +141,7 @@ test("schemaOutputParallel: chiede le Notizie con i campi validati da validaOutp
     "atti_citati", "data", "pubblicata_da", "riassunto", "segnala_novita", "titolo", "url",
   ]);
   assert.deepEqual(Object.keys(notizia.atti_citati.items.properties).sort(), [
-    "giurisdizione", "identificativo_ufficiale", "titolo",
+    "giurisdizione", "identificativo_ufficiale", "oggetto", "titolo",
   ]);
 });
 

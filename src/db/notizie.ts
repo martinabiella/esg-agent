@@ -149,6 +149,8 @@ export async function aggiornaNotizia(
              notiziaId: notizia.id,
              attoId: sql<number>`unnest(${elencoInteri(valori.atti)})`.as("atto_id"),
              controllataIl: sql<null>`null`.as("controllata_il"),
+             // Collegato da una persona: non si sa se è l'Atto oggetto.
+             oggetto: sql<null>`null`.as("oggetto"),
            })
             .from(notizia)
             .where(eq(notizia.id, id)),
