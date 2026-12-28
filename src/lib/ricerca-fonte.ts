@@ -23,7 +23,7 @@ const UN_GIORNO_MS = 24 * 60 * 60 * 1000;
 
 // Processore della Task API: "core" regge output di media complessità (un
 // elenco di Notizie con gli Atti citati) in pochi minuti.
-const PROCESSORE = "core";
+export const PROCESSORE = "core";
 
 export type FonteRicerca = { id: number; nome: string; url: string; tipo: TipoFonte };
 
@@ -55,6 +55,8 @@ export type SettoreConDescrizione = SettoreCatalogo & { descrizione: string };
 export interface ArchivioRicerche {
   // avviata_il dell'ultima Ricerca riuscita dopo l'ultimo cambio di URL.
   ultimaRicercaRiuscita(fonteId: number): Promise<Date | null>;
+  // Come sopra per le Ricerche per Tema; null come tema = la Ricerca generale.
+  ultimaRicercaRiuscitaPerTema(temaId: number | null): Promise<Date | null>;
   // Il run Parallel di una Ricerca registrata prima dell'avvio.
   assegnaRun(ricercaId: number, runId: string): Promise<void>;
   ricercaPerRunId(runId: string): Promise<{ id: number; esito: EsitoRicerca } | null>;
@@ -63,16 +65,20 @@ export interface ArchivioRicerche {
   statiAtti(): Promise<StatoAtto[]>;
   settoriCatalogo(): Promise<SettoreConDescrizione[]>;
   nomiTemi(): Promise<string[]>;
+  // Nomi dei Temi monitorati: l'ambito delle Ricerche. Vuoto = nessun filtro.
+  ambito(): Promise<string[]>;
   // Atomica: crea gli Atti nuovi (quelli con identificativo già presente si
   // saltano) con Settori, Temi e storico dello Stato, salva le Notizie nuove
   // (gli URL già presenti si saltano) con i collegamenti, applica i cambi di
-  // Stato (con riga nello storico e data di conferma) e chiude la Ricerca come
-  // completata. null se la Ricerca non era più in corso: nulla è stato scritto.
+  // Stato (con riga nello storico e data di conferma), imposta la data di
+  // conferma degli Atti il cui Stato una Fonte ufficiale ha confermato senza
+  // cambiarlo, e chiude la Ricerca come completata. null se la Ricerca non era più in corso: nulla è stato scritto.
   completaRicerca(
     id: number,
     notizie: NotiziaDaSalvare[],
     atti: AttoDaCreare[],
     cambiDiStato: CambioApplicato[],
+    conferme: number[],
   ): Promise<{ notizieCreate: number; attiCreati: number; cambiDiStato: number } | null>;
   // false se la Ricerca non era più in corso. `errore` compare agli utenti come
   // motivo: italiano leggibile, niente dettagli tecnici.
@@ -97,15 +103,16 @@ export function finestraRicerca(ultimaRiuscitaAvviataIl: Date | null, ora: Date)
 }
 
 // Il dominio della Fonte, sottodomini compresi (source_policy di Parallel).
-function dominio(url: string): string {
+export function dominio(url: string): string {
   return new URL(url).hostname.replace(/^www\./, "");
 }
 
-function istruzioni(
+export function istruzioni(
   fonte: FonteRicerca,
   dal: string,
   settori: readonly SettoreConDescrizione[],
   temi: readonly string[],
+  ambito: readonly string[] = [],
 ): string {
   const tipo = fonte.tipo === "ufficiale" ? "una fonte ufficiale" : "una fonte editoriale";
   return [
@@ -117,12 +124,29 @@ function istruzioni(
     `Per ogni articolo riporta gli atti normativi citati con il loro identificativo ufficiale (CELEX, COM, numero e anno), anche se l'articolo non lo scrive, purché tu ne sia certo. Non riportare come atti rapporti, consultazioni o documenti di lavoro.`,
     `Elenca in atti_candidati ogni atto normativo con identificativo ufficiale citato negli articoli, una sola volta anche se citato in più articoli, con i dati ricavati dal testo ufficiale quando lo trovi. Se due articoli sono in disaccordo su un dato (per esempio lo Stato), scegli la versione della fonte più autorevole e descrivi il disaccordo in discrepanze, indicando chi dice cosa. In da_notizia metti l'URL dell'articolo da cui hai preso i dati. Non elencare gli atti abrogati.`,
     `In cambi_di_stato elenca gli atti di cui la fonte riporta un nuovo stato dell'iter (per esempio «entrato in vigore», «modificato», «abrogato») con la data del cambio e l'identificativo ufficiale; anche gli atti abrogati vanno qui. Non indovinare: solo cambi che la fonte afferma e data alla mano.`,
+    ...righeAmbito(ambito),
+    ...righeCatalogo(settori, temi),
+  ].join("\n");
+}
+
+// L'ambito delimita cosa cercare, per non spendere token su argomenti che non
+// interessano. Senza Temi monitorati non c'è filtro.
+export function righeAmbito(ambito: readonly string[]): string[] {
+  if (ambito.length === 0) return [];
+  return [
+    `Ambito: considera solo contenuti e atti che riguardano questi temi: ${ambito.join(", ")}. Ignora tutto il resto, anche se riguarda normativa di sostenibilità. Un atto fuori ambito non è un atto candidato e una Notizia fuori ambito non va riportata.`,
+  ];
+}
+
+// Le istruzioni sui Settori e sui Temi esistenti, uguali per ogni Ricerca.
+export function righeCatalogo(settori: readonly SettoreConDescrizione[], temi: readonly string[]): string[] {
+  return [
     `Per i settori usa solo i nomi di questo elenco, mai nomi nuovi; se nessuno calza lascia l'elenco vuoto, e usa tutti_i_settori solo se l'atto vale per tutta l'economia:`,
     ...settori.map((s) => `- ${s.nome}${s.descrizione ? `: ${s.descrizione}` : ""}`),
     ...(temi.length > 0
       ? [`Per i temi riusa quando possono calzare i nomi già in uso: ${temi.join(", ")}. Aggiungine di nuovi solo se nessuno calza.`]
       : []),
-  ].join("\n");
+  ];
 }
 
 export type EsitoAvvio =
@@ -131,7 +155,7 @@ export type EsitoAvvio =
 
 // Il motivo compare agli utenti nella pagina Fonti: niente messaggi tecnici.
 // I dettagli restano nel log del server.
-function motivoAvvioFallito(e: unknown): string {
+export function motivoAvvioFallito(e: unknown): string {
   if (!(e instanceof ErroreParallel)) return "Parallel non è raggiungibile: la Ricerca non è partita.";
   const motivo =
     e.stato === 401 || e.stato === 403
@@ -146,7 +170,7 @@ function motivoAvvioFallito(e: unknown): string {
   return `Parallel non ha avviato la Ricerca: ${motivo}.`;
 }
 
-const RUN_NON_REGISTRATO =
+export const RUN_NON_REGISTRATO =
   "La Ricerca è partita su Parallel ma non è stato possibile registrarla: il risultato andrà perso.";
 
 // Avvia su Parallel una Ricerca già registrata in corso e le assegna il run.
@@ -158,16 +182,17 @@ export async function avviaRicercaPerFonte(
   ricerca: RicercaRegistrata,
   deps: DipendenzeRicerca,
 ): Promise<EsitoAvvio> {
-  const [ultimaRiuscita, settori, temi] = await Promise.all([
+  const [ultimaRiuscita, settori, temi, ambito] = await Promise.all([
     deps.archivio.ultimaRicercaRiuscita(fonte.id),
     deps.archivio.settoriCatalogo(),
     deps.archivio.nomiTemi(),
+    deps.archivio.ambito(),
   ]);
   const dal = finestraRicerca(ultimaRiuscita, ricerca.avviataIl);
   // Fuori dal try: un errore di configurazione (URL del webhook mancante) non
   // è un problema di Parallel e non va registrato come tale.
   const richiesta: RichiestaTaskRun = {
-    input: istruzioni(fonte, dal, settori, temi),
+    input: istruzioni(fonte, dal, settori, temi, ambito),
     processor: PROCESSORE,
     task_spec: { output_schema: { type: "json", json_schema: schemaOutputParallel() } },
     source_policy: { include_domains: [dominio(fonte.url)], after_date: dal },
@@ -175,11 +200,21 @@ export async function avviaRicercaPerFonte(
     webhook: { url: deps.urlWebhook, event_types: ["task_run.status"] },
   };
 
+  return avviaRun(richiesta, ricerca, `la Fonte ${fonte.id}`, deps);
+}
+
+// Manda la richiesta a Parallel e assegna il run alla Ricerca registrata.
+export async function avviaRun(
+  richiesta: RichiestaTaskRun,
+  ricerca: RicercaRegistrata,
+  oggetto: string,
+  deps: Pick<DipendenzeRicerca, "client" | "archivio">,
+): Promise<EsitoAvvio> {
   let runId: string;
   try {
     ({ runId } = await deps.client.avviaTaskRun(richiesta));
   } catch (e) {
-    console.error(`Avvio della Ricerca per la Fonte ${fonte.id} non riuscito`, e);
+    console.error(`Avvio della Ricerca per ${oggetto} non riuscito`, e);
     const errore = motivoAvvioFallito(e);
     await deps.archivio.segnaFallita(ricerca.id, errore);
     return { esito: "fallita", errore };
@@ -351,6 +386,9 @@ export async function elaboraWebhook(evento: unknown, deps: DipendenzeRicerca): 
   // non cambia nessuno Stato.
   const tipoFonte = risultato.metadata?.fonte_tipo === "ufficiale" ? "ufficiale" : "editoriale";
   const cambi = decidiCambiDiStato(output.cambiDiStato, atti, stati, tipoFonte);
+  // Un Atto che questa stessa Ricerca cambia ha già la data di conferma.
+  const cambiati = new Set(cambi.daApplicare.map((c) => c.attoId));
+  const conferme = cambi.confermati.filter((id) => !cambiati.has(id));
   for (const c of cambi.ignorati) {
     console.warn(`Run Parallel ${runId}: cambio di Stato di ${c.identificativo} ignorato (${c.motivo})`);
   }
@@ -360,6 +398,7 @@ export async function elaboraWebhook(evento: unknown, deps: DipendenzeRicerca): 
     notizieDaSalvare(output.notizie, atti, nomeFonte, daCreare),
     daCreare,
     cambi.daApplicare,
+    conferme,
   );
   return scritto
     ? {

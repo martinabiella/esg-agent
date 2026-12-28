@@ -1,0 +1,1 @@
+ALTER TABLE "tema" ADD COLUMN "monitorato" boolean DEFAULT true NOT NULL;

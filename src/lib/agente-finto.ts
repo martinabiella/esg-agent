@@ -5,6 +5,7 @@ import type { AttoDaCreare } from "./atti-nuovi";
 import { type AttoCatalogo, chiaveAtto } from "./atto-citato";
 import type { CambioApplicato, StatoAtto } from "./cambi-di-stato";
 import type { ArchivioEsecuzioni, DipendenzeEsecuzione, FonteDaControllare, NuovaEsecuzione } from "./esecuzione";
+import type { ArchivioRicerchePerTema, DipendenzeRicerchePerTema } from "./ricerca-tema";
 import type { ClientParallel, RichiestaTaskRun, RisultatoTaskRun } from "./parallel";
 import type { EsitoRicerca, NotiziaDaSalvare, SettoreConDescrizione } from "./ricerca-fonte";
 
@@ -12,7 +13,7 @@ export const ORA = new Date("2026-11-19T06:00:00Z");
 
 export type RicercaFinta = {
   id: number;
-  fonteId: number;
+  fonteId: number | null;
   avviataIl: Date;
   parallelRunId: string | null;
   esito: EsitoRicerca;
@@ -24,7 +25,12 @@ export type RicercaFinta = {
 // Salvata: i collegamenti agli Atti nuovi sono già risolti in `atti`.
 export type NotiziaFinta = Omit<NotiziaDaSalvare, "attiNuovi"> & { id: number };
 
-export class ArchivioFinto implements ArchivioEsecuzioni {
+export class ArchivioFinto implements ArchivioEsecuzioni, ArchivioRicerchePerTema {
+  // Per le Ricerche per Tema: id Tema (null = generale) di ogni Ricerca registrata.
+  temiRicerca = new Map<number, number | null>();
+  // I Temi esistenti con il loro id, per la scoperta.
+  temiConId: { id: number; nome: string }[] = [];
+  ultimaRiuscitaTema = new Map<number | null, Date>();
   fonti: FonteDaControllare[] = [];
   ricerche: RicercaFinta[] = [];
   notizie: NotiziaFinta[] = [];
@@ -37,7 +43,7 @@ export class ArchivioFinto implements ArchivioEsecuzioni {
   settori: SettoreConDescrizione[] = [];
   temi: string[] = [];
   // Gli Atti nati da una Ricerca, con la Fonte di origine.
-  attiCreati: (AttoDaCreare & { id: number; fonteId: number })[] = [];
+  attiCreati: (AttoDaCreare & { id: number; fonteId: number | null })[] = [];
 
   async fontiDaControllare() {
     return this.fonti;
@@ -70,6 +76,20 @@ export class ArchivioFinto implements ArchivioEsecuzioni {
   async ultimaRicercaRiuscita(fonteId: number) {
     return this.ultimaRiuscita.get(fonteId) ?? null;
   }
+  async ultimaRicercaRiuscitaPerTema(temaId: number | null) {
+    return this.ultimaRiuscitaTema.get(temaId) ?? null;
+  }
+  async temiDaCercare() {
+    return this.temiConId;
+  }
+  async registraRicerchePerTema(avviataIl: Date, temaIds: (number | null)[]) {
+    return temaIds.map((temaId) => {
+      const id = this.ricerche.length + 1;
+      this.ricerche.push({ id, fonteId: null, avviataIl, parallelRunId: null, esito: "in_corso", errore: null, notizieCreate: 0, attiCreati: 0 });
+      this.temiRicerca.set(id, temaId);
+      return { temaId, ricercaId: id };
+    });
+  }
   async assegnaRun(ricercaId: number, runId: string) {
     const r = this.ricerche.find((x) => x.id === ricercaId);
     if (r) r.parallelRunId = runId;
@@ -87,6 +107,10 @@ export class ArchivioFinto implements ArchivioEsecuzioni {
   async settoriCatalogo() {
     return this.settori;
   }
+  ambitoMonitorato: string[] = [];
+  async ambito() {
+    return this.ambitoMonitorato;
+  }
   async nomiTemi() {
     return this.temi;
   }
@@ -96,7 +120,7 @@ export class ArchivioFinto implements ArchivioEsecuzioni {
   // i Temi nuovi si creano senza distinguere le maiuscole; i Settori mai.
   // I cambi di Stato valgono solo per Atti non Non rilevanti né abrogati, con data
   // successiva all'ultima dello storico; le voci identiche non si duplicano.
-  async completaRicerca(id: number, notizie: NotiziaDaSalvare[], atti: AttoDaCreare[], cambi: CambioApplicato[] = []) {
+  async completaRicerca(id: number, notizie: NotiziaDaSalvare[], atti: AttoDaCreare[], cambi: CambioApplicato[] = [], conferme: number[] = []) {
     const r = this.ricerche.find((x) => x.id === id);
     if (!r || r.esito !== "in_corso") return null;
 
@@ -141,6 +165,11 @@ export class ArchivioFinto implements ArchivioEsecuzioni {
       this.statoConfermatoIl.set(c.attoId, ORA);
       cambiDiStato++;
     }
+    for (const attoId of conferme) {
+      const stato = this.stati.find((s) => s.attoId === attoId);
+      const atto = this.atti.find((a) => a.id === attoId);
+      if (stato && atto && !atto.nonRilevante && stato.stato !== "abrogato") this.statoConfermatoIl.set(attoId, ORA);
+    }
     Object.assign(r, { esito: "completata", notizieCreate: nuove.length, attiCreati: nuoviAtti.length });
     return { notizieCreate: nuove.length, attiCreati: nuoviAtti.length, cambiDiStato };
   }
@@ -158,7 +187,7 @@ export class ClientFinto implements ClientParallel {
   falliscePer = new Map<string, Error>();
 
   async avviaTaskRun(richiesta: RichiestaTaskRun) {
-    const errore = this.falliscePer.get(String(richiesta.metadata.fonte_nome));
+    const errore = this.falliscePer.get(String(richiesta.metadata.fonte_nome ?? richiesta.metadata.tema_nome));
     if (errore) throw errore;
     this.richieste.push(richiesta);
     return { runId: `trun_${this.richieste.length}` };
@@ -181,4 +210,10 @@ export function dipendenze(tetto = 20) {
     tetto,
   };
   return { archivio, client, deps };
+}
+
+export function dipendenzePerTema() {
+  const { archivio, client, deps } = dipendenze();
+  const depsTema: DipendenzeRicerchePerTema = { archivio, client, urlWebhook: deps.urlWebhook, ora: deps.ora };
+  return { archivio, client, deps: depsTema };
 }
