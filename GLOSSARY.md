@@ -85,7 +85,7 @@ Un sito o canale monitorato dall'agente, con un livello di affidabilità: uffici
 _Avoid_: Sorgente, feed
 
 **Non rilevante**:
-Etichetta che una persona assegna a un Atto per escluderlo dalle viste normali e dall'Avviso di conferma. L'Atto resta consultabile in una lista dedicata e l'agente non lo ripropone.
+Etichetta che una persona assegna a un Atto per escluderlo dalle viste normali e dall'Avviso di conferma. L'Atto resta consultabile in una lista dedicata e l'agente non lo ripropone. Per il pregresso, la pagina *Pulizia* propone gli Atti creati dall'agente mai confermati né modificati che non hanno un Tema monitorato, sono nati per citazione o non si applicano a nessun Cliente, da segnare in blocco.
 _Avoid_: Scartato, archiviato, ignorato
 
 **Ricerca**:
