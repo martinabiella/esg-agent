@@ -440,9 +440,13 @@ export async function elaboraWebhook(evento: unknown, deps: DipendenzeRicerca): 
   // Prima di decidere gli Atti nuovi: un Atto nasce solo come oggetto di una
   // Notizia che si salva (lo troverà comunque la Ricerca di quella Fonte).
   const perTema = risultato.metadata?.fonte_tipo === undefined && risultato.metadata?.tema_nome !== undefined;
+  // Una Ricerca di iter (src/lib/ricerca-iter.ts) vale solo per i cambi di Stato
+  // e le conferme degli Atti già seguiti: niente Notizie né Atti nuovi, anche se
+  // l'agente li riporta.
+  const perIter = risultato.metadata?.iter_giurisdizione !== undefined;
   const dominiFonti = perTema ? await deps.archivio.dominiFonti() : [];
-  const notizie = output.notizie.filter((n) => !dominiFonti.some((d) => appartieneAlDominio(n.url, d)));
-  const escluse = output.notizie.length - notizie.length;
+  const notizie = perIter ? [] : output.notizie.filter((n) => !dominiFonti.some((d) => appartieneAlDominio(n.url, d)));
+  const escluse = perIter ? 0 : output.notizie.length - notizie.length;
   const [atti, settori, stati, ambito] = await Promise.all([
     deps.archivio.attiCatalogo(),
     deps.archivio.settoriCatalogo(),
@@ -450,7 +454,7 @@ export async function elaboraWebhook(evento: unknown, deps: DipendenzeRicerca): 
     deps.archivio.ambito(),
   ]);
   const { daCreare, scartati } = decidiAttiNuovi(
-    output.candidati,
+    perIter ? [] : output.candidati,
     atti,
     settori,
     deps.ora(),

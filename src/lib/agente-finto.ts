@@ -5,6 +5,8 @@ import type { AttoDaCreare } from "./atti-nuovi";
 import { type AttoCatalogo, chiaveAtto } from "./atto-citato";
 import type { CambioApplicato, StatoAtto, StatoConfermato } from "./cambi-di-stato";
 import type { ArchivioEsecuzioni, DipendenzeEsecuzione, FonteDaControllare, NuovaEsecuzione, RiferimentoRicerca } from "./esecuzione";
+import { type AttoSeguito, type IterDaControllare, gruppiIter } from "./ricerca-iter";
+import type { GiurisdizioneAtto } from "./tipi-atto";
 import type { ClientParallel, RichiestaTaskRun, RisultatoTaskRun } from "./parallel";
 import { type CollegamentoAtto, type EsitoRicerca, type NotiziaDaSalvare, type SettoreConDescrizione, type TemaAmbito, dominio } from "./ricerca-fonte";
 
@@ -15,7 +17,10 @@ export type RicercaFinta = {
   fonteId: number | null;
   // Id del Tema; null per una Ricerca per Fonte.
   temaId: number | null;
-  tipo: "per_fonte" | "per_tema";
+  tipo: "per_fonte" | "per_tema" | "per_iter";
+  // Solo per le Ricerche di iter.
+  giurisdizione?: GiurisdizioneAtto;
+  gruppo?: number;
   avviataIl: Date;
   parallelRunId: string | null;
   esito: EsitoRicerca;
@@ -52,6 +57,16 @@ export class ArchivioFinto implements ArchivioEsecuzioni {
   async fontiDaControllare() {
     return this.fonti;
   }
+  // Gli Atti seguiti, già selezionati: il DB li sceglie con una query.
+  attiSeguiti: AttoSeguito[] = [];
+  async iterDaControllare(): Promise<IterDaControllare[]> {
+    return gruppiIter(this.attiSeguiti).map((g) => {
+      const partite = this.ricerche.filter(
+        (r) => r.tipo === "per_iter" && r.giurisdizione === g.giurisdizione && r.gruppo === g.numero && r.esito !== "saltata_per_tetto",
+      );
+      return { ...g, ultimaPartitaIl: partite.length === 0 ? null : new Date(Math.max(...partite.map((r) => r.avviataIl.getTime()))) };
+    });
+  }
   async temiDaControllare() {
     return this.temiConId.map((t) => ({ ...t, ultimaPartitaIl: this.ultimaPartitaDi(t.id) }));
   }
@@ -72,9 +87,10 @@ export class ArchivioFinto implements ArchivioEsecuzioni {
       const id = this.ricerche.length + 1;
       this.ricerche.push({
         id,
-        tipo: riferimento.tipo === "fonte" ? "per_fonte" : "per_tema",
+        tipo: `per_${riferimento.tipo}`,
         fonteId: riferimento.tipo === "fonte" ? riferimento.id : null,
         temaId: riferimento.tipo === "tema" ? riferimento.id : null,
+        ...(riferimento.tipo === "iter" ? { giurisdizione: riferimento.giurisdizione, gruppo: riferimento.id } : {}),
         avviataIl,
         parallelRunId: null,
         esito,
@@ -202,7 +218,7 @@ export class ClientFinto implements ClientParallel {
   falliscePer = new Map<string, Error>();
 
   async avviaTaskRun(richiesta: RichiestaTaskRun) {
-    const errore = this.falliscePer.get(String(richiesta.metadata.fonte_nome ?? richiesta.metadata.tema_nome));
+    const errore = this.falliscePer.get(String(richiesta.metadata.fonte_nome ?? richiesta.metadata.tema_nome ?? `iter_${richiesta.metadata.iter_giurisdizione}`));
     if (errore) throw errore;
     this.richieste.push(richiesta);
     return { runId: `trun_${this.richieste.length}` };

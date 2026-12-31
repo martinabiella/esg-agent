@@ -290,7 +290,7 @@ export const visitaPanoramica = pgTable("visita_panoramica", {
 
 // ---- Log delle Ricerche dell'agente (nessuna UI) ----
 
-export const tipoRicerca = pgEnum("tipo_ricerca", ["per_fonte", "per_tema"]);
+export const tipoRicerca = pgEnum("tipo_ricerca", ["per_fonte", "per_tema", "per_iter"]);
 
 export const esitoRicerca = pgEnum("esito_ricerca", [
   "in_corso",
@@ -308,6 +308,9 @@ export const esecuzioneRicerca = pgTable(
     tipo: tipoRicerca("tipo").notNull(),
     fonteId: integer("fonte_id").references(() => fonte.id, { onDelete: "set null" }),
     temaId: integer("tema_id").references(() => tema.id, { onDelete: "set null" }),
+    // Solo per le Ricerche di iter: la Giurisdizione e il numero del gruppo di Atti.
+    giurisdizione: giurisdizione("giurisdizione"),
+    gruppo: integer("gruppo"),
     // Assente per le Ricerche saltate per tetto, che non partono su Parallel.
     parallelRunId: text("parallel_run_id").unique(),
     avviataIl: timestamp("avviata_il").notNull().defaultNow(),
@@ -318,10 +321,14 @@ export const esecuzioneRicerca = pgTable(
     errore: text("errore"),
   },
   (t) => [
-    // Una Ricerca per Fonte non ha un Tema e viceversa.
+    // Una Ricerca per Fonte non ha un Tema e viceversa; una Ricerca di iter ha
+    // Giurisdizione e gruppo e nessuna Fonte né Tema. tipo::text: il valore
+    // per_iter nasce nella stessa migrazione e non si può usare come enum.
     check(
       "esecuzione_ricerca_riferimento_check",
-      sql`(${t.tipo} = 'per_fonte' AND ${t.temaId} IS NULL) OR (${t.tipo} = 'per_tema' AND ${t.fonteId} IS NULL)`,
+      sql`(${t.tipo}::text = 'per_fonte' AND ${t.temaId} IS NULL AND ${t.giurisdizione} IS NULL AND ${t.gruppo} IS NULL)
+        OR (${t.tipo}::text = 'per_tema' AND ${t.fonteId} IS NULL AND ${t.giurisdizione} IS NULL AND ${t.gruppo} IS NULL)
+        OR (${t.tipo}::text = 'per_iter' AND ${t.fonteId} IS NULL AND ${t.temaId} IS NULL AND ${t.giurisdizione} IS NOT NULL AND ${t.gruppo} IS NOT NULL)`,
     ),
     index("esecuzione_ricerca_fonte_idx").on(t.fonteId, t.avviataIl),
   ],
