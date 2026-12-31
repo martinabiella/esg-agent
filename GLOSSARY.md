@@ -89,7 +89,7 @@ Etichetta che una persona assegna a un Atto per escluderlo dalle viste normali e
 _Avoid_: Scartato, archiviato, ignorato
 
 **Ricerca**:
-Un singolo controllo dell'agente, dentro un'Esecuzione. *Per Fonte*: controlla una Fonte dell'elenco (monitora gli Atti esistenti e cerca Notizie e nuovi Atti) a ogni Esecuzione. *Per Tema*: cerca sul web, a partire da un Tema, normative e notizie non pubblicate dalle Fonti note. *Di iter*: parte dall'elenco degli *Atti seguiti* (non Non rilevanti, in un Tema monitorato, in Stato proposta, in discussione o approvato), una Ricerca per Giurisdizione divisa in gruppi, solo sui siti ufficiali; riporta cambi di Stato datati e conferme, mai Notizie né Atti nuovi (ADR 0005).
+Un singolo controllo dell'agente, dentro un'Esecuzione. *Per Fonte*: controlla una Fonte dell'elenco (monitora gli Atti esistenti e cerca Notizie e nuovi Atti) a ogni Esecuzione. *Per Tema*: cerca sul web, a partire da un Tema, normative e notizie non pubblicate dalle Fonti note. *Di iter*: parte dall'elenco degli *Atti seguiti* (non Non rilevanti, in un Tema monitorato, in Stato proposta, in discussione o approvato, con identificativo ufficiale), una Ricerca per Giurisdizione divisa in gruppi, solo sui siti ufficiali; riporta cambi di Stato datati e conferme, mai Notizie né Atti nuovi (ADR 0005).
 _Avoid_: Scansione, crawl, job
 
 **Esecuzione**:

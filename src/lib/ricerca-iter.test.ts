@@ -84,7 +84,7 @@ test("avvio: solo Atti seguiti, parte una Ricerca di iter per la Giurisdizione, 
   );
   const richiesta = client.richieste[0];
   assert.deepEqual(richiesta.source_policy, { include_domains: [...DOMINI_ITER.ue] });
-  assert.deepEqual(richiesta.metadata, { iter_giurisdizione: "ue", iter_gruppo: 1, fonte_tipo: "ufficiale", versione_schema: 4 });
+  assert.deepEqual(richiesta.metadata, { iter_giurisdizione: "ue", iter_gruppo: 1, iter_atti: "1,2", fonte_tipo: "ufficiale", versione_schema: 4 });
 });
 
 test("avvio: nessun Atto seguito, nessuna Fonte né Tema: niente da cercare", async () => {
@@ -112,7 +112,7 @@ test("webhook: applica il cambio di Stato e conferma l'altro Atto; Notizie e Att
   const { archivio, client, deps } = conIter();
   await avviaEsecuzione(deps);
   client.risultati.set("trun_1", {
-    metadata: { iter_giurisdizione: "ue", iter_gruppo: 1, fonte_tipo: "ufficiale", versione_schema: 4 },
+    metadata: { iter_giurisdizione: "ue", iter_gruppo: 1, iter_atti: "1,2", fonte_tipo: "ufficiale", versione_schema: 4 },
     contenuto: {
       notizie: [
         {
@@ -150,4 +150,24 @@ test("esitoEsecuzione: un'Esecuzione con iter, Fonti e Temi nomina tutti i gener
   const r = (tipo: "per_fonte" | "per_tema" | "per_iter") => ({ tipo, fonte: null, esito: "completata" as const, notizieCreate: 0, attiCreati: 0 });
   const { descrizione } = esitoEsecuzione({ avviataIl: ORA, ricerche: [r("per_iter"), r("per_fonte"), r("per_tema")] }, ORA);
   assert.ok(descrizione.startsWith("1 Fonte controllata, 1 Ricerca per Tema e 1 Ricerca di iter, "), descrizione);
+});
+
+test("webhook: cambi e conferme di Atti fuori dall'elenco inviato si ignorano; Notizie malformate non fanno fallire la Ricerca", async () => {
+  const { archivio, client, deps } = conIter();
+  archivio.atti = [...CATALOGO, { id: 3, titolo: "Atto 3", identificativoUfficiale: "COM(2025) 3", giurisdizione: "ue", nonRilevante: false }];
+  archivio.stati.push({ attoId: 3, stato: "proposta", ultimaDataStato: "2026-01-10" });
+  await avviaEsecuzione(deps);
+  client.risultati.set("trun_1", {
+    metadata: { iter_giurisdizione: "ue", iter_gruppo: 1, iter_atti: "1,2", fonte_tipo: "ufficiale", versione_schema: 4 },
+    contenuto: {
+      notizie: [{ titolo: "rotta" }],
+      atti_candidati: [],
+      cambi_di_stato: [{ identificativo_ufficiale: "COM(2025) 3", stato: "approvato", data: "2026-11-10" }],
+    },
+  });
+
+  const esito = await elaboraWebhook(evento, deps);
+
+  assert.equal(esito.esito, "completata");
+  assert.deepEqual(archivio.storico, []);
 });

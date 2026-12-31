@@ -97,6 +97,8 @@ export async function avviaRicercaPerIter(
     metadata: {
       iter_giurisdizione: iter.giurisdizione,
       iter_gruppo: iter.numero,
+      // Gli Atti dell'elenco: il webhook applica cambi e conferme solo a loro.
+      iter_atti: iter.atti.map((a) => a.id).join(","),
       fonte_tipo: "ufficiale",
       versione_schema: VERSIONE_OUTPUT,
     },
