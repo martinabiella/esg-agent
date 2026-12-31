@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import Link from "next/link";
 import { Caricamento } from "@/app/caricamento";
 import { IntestazioneElenco } from "@/app/elenco/intestazione-elenco";
+import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { elencoNonRilevanti } from "@/db/non-rilevanti";
 import { etichettaGiurisdizione, etichettaStato } from "@/lib/etichette";
@@ -24,6 +25,11 @@ async function Elenco() {
       <IntestazioneElenco
         titolo="Non rilevanti"
         sottotitolo={`${atti.length} ${atti.length === 1 ? "Atto" : "Atti"} escluso dalle viste normali e dall'Avviso di conferma. L'agente non li ripropone.`}
+        azione={
+          <Button className="h-10 rounded-full px-5" render={<Link href="/non-rilevanti/pulizia" />}>
+            Proposte di pulizia
+          </Button>
+        }
       />
       <div className="mx-auto max-w-7xl py-6">
         <div className="overflow-hidden rounded-2xl border">
