@@ -1,0 +1,1 @@
+ALTER TABLE "notizia_atto" ADD COLUMN "oggetto" boolean;

@@ -14,28 +14,43 @@ import { normalizzaUrlNotizia, urlHttpValido } from "./url";
 
 // v2: aggiunge i candidati Atto (atti_candidati).
 // v3: aggiunge i cambi di Stato di Atti già noti (cambi_di_stato).
-export const VERSIONE_OUTPUT = 3;
-// Le versioni precedenti sono la v3 senza gli elenchi nuovi: i run avviati con
-// loro si leggono ancora.
-export const VERSIONI_LEGGIBILI: readonly number[] = [1, 2, 3];
+// v4: ogni atto citato dice se è l'oggetto della Notizia (oggetto).
+export const VERSIONE_OUTPUT = 4;
+// Le versioni precedenti sono la v4 senza gli elenchi e i campi nuovi: i run
+// avviati con loro si leggono ancora. Prima della v4 l'oggetto non c'è: ogni
+// atto citato vale come oggetto, come allora.
+export const VERSIONI_LEGGIBILI: readonly number[] = [1, 2, 3, 4];
+
+const campiAttoCitato = {
+  identificativo_ufficiale: z
+    .string()
+    .nullable()
+    .describe(
+      "Identificativo ufficiale dell'atto: numero CELEX per gli atti UE adottati (es. 32022L2464 per la CSRD), numero COM per le proposte UE, numero e anno per leggi, decreti e DDL italiani. Indicalo anche se l'articolo non lo riporta, ma solo se ne sei certo; altrimenti null",
+    ),
+  titolo: z.string().describe("Titolo o nome dell'atto come citato nell'articolo"),
+  giurisdizione: z
+    .enum(["ue", "italia"])
+    .nullable()
+    .describe("ue per atti dell'Unione europea, italia per atti italiani, null se non è chiaro"),
+};
+
+const DESCRIZIONE_ATTO_CITATO =
+  "Un atto normativo citato nell'articolo (direttiva, regolamento, decisione, atto delegato, legge, decreto, disegno di legge o una loro proposta); non rapporti, consultazioni, bozze di standard o documenti di lavoro";
 
 const attoCitato = z
   .object({
-    identificativo_ufficiale: z
-      .string()
-      .nullable()
+    ...campiAttoCitato,
+    oggetto: z
+      .boolean()
       .describe(
-        "Identificativo ufficiale dell'atto: numero CELEX per gli atti UE adottati (es. 32022L2464 per la CSRD), numero COM per le proposte UE, numero e anno per leggi, decreti e DDL italiani. Indicalo anche se l'articolo non lo riporta, ma solo se ne sei certo; altrimenti null",
+        "true se l'articolo parla di questo atto: è la norma di cui riporta la novità (al massimo uno o due atti per articolo); false se l'atto è solo citato come contesto (norme modificate, abrogate, di riferimento o elencate)",
       ),
-    titolo: z.string().describe("Titolo o nome dell'atto come citato nell'articolo"),
-    giurisdizione: z
-      .enum(["ue", "italia"])
-      .nullable()
-      .describe("ue per atti dell'Unione europea, italia per atti italiani, null se non è chiaro"),
   })
-  .describe(
-    "Un atto normativo citato nell'articolo (direttiva, regolamento, decisione, atto delegato, legge, decreto, disegno di legge o una loro proposta); non rapporti, consultazioni, bozze di standard o documenti di lavoro",
-  );
+  .describe(DESCRIZIONE_ATTO_CITATO);
+
+// Prima della v4: senza oggetto.
+const attoCitatoSenzaOggetto = z.object(campiAttoCitato).describe(DESCRIZIONE_ATTO_CITATO);
 
 const notiziaTrovata = z
   .object({
@@ -62,6 +77,8 @@ const notiziaTrovata = z
     atti_citati: z.array(attoCitato).describe("Atti normativi citati nell'articolo; vuoto se nessuno"),
   })
   .describe("Un articolo sulla normativa di sostenibilità");
+
+const notiziaSenzaOggetto = notiziaTrovata.extend({ atti_citati: z.array(attoCitatoSenzaOggetto) });
 
 const sogliaCandidato = z
   .object({
@@ -137,7 +154,7 @@ const outputRicerca = z.object({
   atti_candidati: z
     .array(attoCandidato)
     .describe(
-      "Atti normativi con identificativo ufficiale citati negli articoli, uno per atto anche se citato più volte; vuoto se nessuno",
+      "Atti normativi con identificativo ufficiale che sono l'oggetto di almeno un articolo (oggetto true in atti_citati), uno per atto anche se ne parlano più articoli; non gli atti solo citati; vuoto se nessuno",
     ),
   cambi_di_stato: z
     .array(cambioDiStato)
@@ -154,6 +171,11 @@ export function schemaOutputParallel(): Record<string, unknown> {
   return schema;
 }
 
+// Un atto citato da una Notizia. oggetto: la Notizia parla di questo atto
+// (true) o lo cita come contesto (false); null per i run avviati prima della
+// v4, che non lo dicevano.
+export type AttoCitatoInNotizia = AttoCitato & { oggetto: boolean | null };
+
 export type NotiziaTrovata = {
   titolo: string;
   url: string;
@@ -161,7 +183,7 @@ export type NotiziaTrovata = {
   pubblicataDa: string | null;
   riassunto: string;
   segnalaNovita: boolean;
-  attiCitati: AttoCitato[];
+  attiCitati: AttoCitatoInNotizia[];
 };
 
 // Un candidato Atto come lo propone l'agente, ripulito. Coerenza tra
@@ -241,7 +263,9 @@ const UN_GIORNO_MS = 24 * 60 * 60 * 1000;
 // Quello che lo schema JSON di Parallel non sa esprimere (niente format né
 // minLength). La data può essere domani: la Notizia è datata col fuso di chi
 // pubblica, il server ragiona in UTC.
-function problemiDiContenuto(n: z.infer<typeof notiziaTrovata>, prefisso: string, domani: Date): ProblemaOutput[] {
+type NotiziaLetta = z.infer<typeof notiziaTrovata> | z.infer<typeof notiziaSenzaOggetto>;
+
+function problemiDiContenuto(n: NotiziaLetta, prefisso: string, domani: Date): ProblemaOutput[] {
   const problemi: ProblemaOutput[] = [];
   if (!n.titolo.trim()) problemi.push({ campo: `${prefisso}.titolo`, messaggio: "titolo vuoto" });
   if (!urlHttpValido(n.url.trim())) {
@@ -254,7 +278,7 @@ function problemiDiContenuto(n: z.infer<typeof notiziaTrovata>, prefisso: string
   return problemi;
 }
 
-function notiziaPulita(n: z.infer<typeof notiziaTrovata>): NotiziaTrovata {
+function notiziaPulita(n: NotiziaLetta): NotiziaTrovata {
   return {
     titolo: n.titolo.trim(),
     url: normalizzaUrlNotizia(n.url),
@@ -266,6 +290,7 @@ function notiziaPulita(n: z.infer<typeof notiziaTrovata>): NotiziaTrovata {
       identificativoUfficiale: testoOpzionale(a.identificativo_ufficiale),
       titolo: a.titolo.trim(),
       giurisdizione: a.giurisdizione,
+      oggetto: "oggetto" in a ? a.oggetto : null,
     })),
   };
 }
@@ -308,14 +333,15 @@ const elencoNotizie = z.object({
 
 // Senza l'elenco delle Notizie l'output non è valido e la Ricerca fallisce. Una
 // Notizia che non supera i controlli (struttura, URL, titolo, data) si scarta
-// da sola: le altre si salvano.
-export function validaOutputRicerca(contenuto: unknown, ora: Date): EsitoOutputRicerca {
+// da sola: le altre si salvano. versione: quella con cui è partito il run.
+export function validaOutputRicerca(contenuto: unknown, ora: Date, versione = VERSIONE_OUTPUT): EsitoOutputRicerca {
+  const schemaNotizia = versione < 4 ? notiziaSenzaOggetto : notiziaTrovata;
   const errori = { error: it().localeError };
   const elenco = elencoNotizie.safeParse(contenuto, errori);
   if (!elenco.success) {
     return {
       ok: false,
-      errore: `Il risultato di Parallel non rispetta lo schema (v${VERSIONE_OUTPUT}): ${elencoProblemi(
+      errore: `Il risultato di Parallel non rispetta lo schema (v${versione}): ${elencoProblemi(
         problemiDiStruttura(elenco.error, ""),
       )}.`,
     };
@@ -327,7 +353,7 @@ export function validaOutputRicerca(contenuto: unknown, ora: Date): EsitoOutputR
   elenco.data.notizie.forEach((grezza, i) => {
     const posizione = i + 1;
     const prefisso = `notizie.${posizione}`;
-    const letta = notiziaTrovata.safeParse(grezza, errori);
+    const letta = schemaNotizia.safeParse(grezza, errori);
     const problemi = letta.success
       ? problemiDiContenuto(letta.data, prefisso, domani)
       : problemiDiStruttura(letta.error, prefisso);

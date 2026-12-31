@@ -38,6 +38,8 @@ function avviso(stato: NonNullable<StatoAvvio>): string {
         : "Esecuzione avviata: i risultati arrivano in pochi minuti.";
     case "gia_in_corso":
       return `C'è già un'Esecuzione in corso, avviata il ${formatoDataOra.format(stato.inCorsoDal)}.`;
+    case "nessuna_fonte":
+      return "Non ci sono Fonti né Temi da controllare: aggiungi una Fonte o monitora un Tema.";
     case "errore":
       return stato.messaggio;
   }

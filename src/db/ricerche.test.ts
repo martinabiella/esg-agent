@@ -9,7 +9,7 @@ const comeLetta = (iso: string) => new Date(iso.replace("Z", ""));
 
 const DUE_ORE_PRIMA = new Date(AVVIO.getTime() - 2 * 60 * 60 * 1000);
 
-test("apriEsecuzione: registra Ricerche per Fonte, per Tema e la generale, quelle oltre il tetto saltate", async (t) => {
+test("apriEsecuzione: registra Ricerche per Fonte e per Tema, quelle oltre il tetto saltate", async (t) => {
   const postgres = await postgresDiProva(t);
   const { archivioRicerche } = await import("./ricerche");
   await postgres.exec(`
@@ -20,7 +20,7 @@ test("apriEsecuzione: registra Ricerche per Fonte, per Tema e la generale, quell
   const apertura = await archivioRicerche.apriEsecuzione({
     avviataIl: AVVIO,
     daAvviare: [{ tipo: "fonte", id: 1 }, { tipo: "tema", id: 1 }],
-    saltate: [{ tipo: "tema", id: 2 }, { tipo: "generale" }],
+    saltate: [{ tipo: "tema", id: 2 }],
     bloccanteDal: DUE_ORE_PRIMA,
   });
 
@@ -36,7 +36,6 @@ test("apriEsecuzione: registra Ricerche per Fonte, per Tema e la generale, quell
       ["per_fonte", 1, null, "in_corso", true],
       ["per_tema", null, 1, "in_corso", true],
       ["per_tema", null, 2, "saltata_per_tetto", false],
-      ["per_tema", null, null, "saltata_per_tetto", false],
     ],
   );
   assert.equal(new Set(rows.map((r) => String((r as Record<string, unknown>).avviata_il))).size, 1);
@@ -56,7 +55,7 @@ test("apriEsecuzione: una Ricerca per Tema in corso da meno di due ore blocca un
 
   const apertura = await archivioRicerche.apriEsecuzione({
     avviataIl: AVVIO,
-    daAvviare: [{ tipo: "tema", id: 1 }, { tipo: "generale" }],
+    daAvviare: [{ tipo: "tema", id: 1 }],
     saltate: [],
     bloccanteDal: DUE_ORE_PRIMA,
   });
@@ -154,6 +153,66 @@ test("completaRicerca: un Atto nuovo si collega solo ai Temi esistenti, senza cr
   const { rows } = await postgres.query(`SELECT t.nome FROM tema t LEFT JOIN atto_tema at ON at.tema_id = t.id ORDER BY t.id`);
   assert.deepEqual(rows, [{ nome: "Clima ed energia" }]);
   assert.equal((await postgres.query(`SELECT * FROM atto_tema`)).rows.length, 1);
+});
+
+test("completaRicerca: ogni collegamento Notizia-Atto ricorda se l'Atto è l'oggetto della Notizia", async (t) => {
+  const postgres = await postgresDiProva(t);
+  const { archivioRicerche } = await import("./ricerche");
+  await postgres.exec(`
+    INSERT INTO fonte (id, nome, url, tipo) VALUES (1, 'EUR-Lex', 'https://eur-lex.europa.eu/', 'ufficiale');
+    INSERT INTO atto_normativo (id, titolo, identificativo_ufficiale, giurisdizione, tipo, stato, provenienza_contenuti, criteri_confermati, tutti_i_settori)
+    VALUES (101, 'Direttiva contabile', '32013L0034', 'ue', 'direttiva', 'in_vigore', 'persona', true, true),
+           (102, 'Direttiva CSRD', '32022L2464', 'ue', 'direttiva', 'in_vigore', 'persona', true, true);
+  `);
+  const apertura = await archivioRicerche.apriEsecuzione({
+    avviataIl: AVVIO,
+    daAvviare: [{ tipo: "fonte", id: 1 }],
+    saltate: [],
+    bloccanteDal: DUE_ORE_PRIMA,
+  });
+  assert.equal(apertura.esito, "aperta");
+  if (apertura.esito !== "aperta") return;
+  const notizia = { titolo: "Omnibus", pubblicataDa: "EUR-Lex", data: null, riassunto: "", segnalaNovita: true };
+
+  await archivioRicerche.completaRicerca(
+    apertura.ricerche[0].ricercaId,
+    [
+      {
+        ...notizia,
+        url: "https://eur-lex.europa.eu/omnibus",
+        atti: [{ attoId: 101, oggetto: false }, { attoId: 102, oggetto: null }],
+        attiNuovi: [{ chiave: "ue:32024L1760", oggetto: true }],
+      },
+    ],
+    [
+      {
+        identificativoUfficiale: "32024L1760",
+        titolo: "Direttiva CSDDD",
+        giurisdizione: "ue",
+        tipo: "direttiva",
+        stato: "in_vigore",
+        summary: "",
+        urlTesto: null,
+        criteriTesto: "",
+        criteriSoglie: null,
+        tuttiISettori: true,
+        settori: [],
+        temi: [],
+      },
+    ],
+    [],
+    [],
+  );
+
+  const { rows } = await postgres.query(`
+    SELECT a.identificativo_ufficiale, na.oggetto FROM notizia_atto na
+    JOIN atto_normativo a ON a.id = na.atto_id ORDER BY a.identificativo_ufficiale
+  `);
+  assert.deepEqual(rows, [
+    { identificativo_ufficiale: "32013L0034", oggetto: false },
+    { identificativo_ufficiale: "32022L2464", oggetto: null },
+    { identificativo_ufficiale: "32024L1760", oggetto: true },
+  ]);
 });
 
 test("ultimaEsecuzione: con soloFonti un'Esecuzione di soli Temi non prende il posto dell'ultima con Fonti", async (t) => {

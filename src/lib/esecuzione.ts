@@ -33,8 +33,7 @@ export const ERRORE_SCADUTA = "Il risultato della Ricerca non è mai arrivato.";
 const ERRORE_IMPREVISTO = "Errore imprevisto: la Ricerca non è partita.";
 
 // Tetto di Ricerche per Esecuzione, se TETTO_RICERCHE manca o non è valida:
-// lascia spazio alle Fonti ufficiali, ai Temi e alla Ricerca generale, con
-// margine per la crescita dell'elenco.
+// lascia spazio alle Fonti e ai Temi, con margine per la crescita dell'elenco.
 export const TETTO_PREDEFINITO = 20;
 
 export function tettoRicerche(valore: string | undefined): number {
@@ -50,12 +49,11 @@ export type FonteDaControllare = FonteRicerca & {
   ultimaPartitaIl: Date | null;
 };
 
-// Una Ricerca candidata all'esecuzione: per Fonte, per Tema o la generale
-// (che non ha un Tema). Riferimento, etichetta e priorità si ricavano una volta
-// sola, qui; la distinzione resta nel soggetto, che serve solo all'avvio.
+// Una Ricerca candidata all'esecuzione: per Fonte o per Tema. Riferimento,
+// etichetta e priorità si ricavano una volta sola, qui; la distinzione resta
+// nel soggetto, che serve solo all'avvio.
 // ultimaPartitaIl: avvio dell'ultima Ricerca partita davvero (non saltata per
-// tetto); null se non è mai partita. La generale è l'unica del suo gruppo: non
-// ne ha bisogno.
+// tetto); null se non è mai partita.
 export type TemaDaControllare = TemaDaCercare & { ultimaPartitaIl: Date | null };
 
 export type RicercaCandidata = {
@@ -66,13 +64,11 @@ export type RicercaCandidata = {
   ultimaPartitaIl: Date | null;
   soggetto:
     | { genere: "fonte"; fonte: FonteDaControllare }
-    | { genere: "tema"; tema: TemaDaControllare }
-    | { genere: "generale" };
+    | { genere: "tema"; tema: TemaDaControllare };
 };
 
-// Gruppi di priorità: Fonti ufficiali, Fonti editoriali, Ricerca generale, Temi.
-const PRIORITA_GENERALE = TIPI_FONTE.length;
-const PRIORITA_TEMA = TIPI_FONTE.length + 1;
+// Gruppi di priorità: Fonti ufficiali, Fonti editoriali, Temi.
+const PRIORITA_TEMA = TIPI_FONTE.length;
 
 export const candidataFonte = (fonte: FonteDaControllare): RicercaCandidata => ({
   riferimento: { tipo: "fonte", id: fonte.id },
@@ -90,32 +86,23 @@ export const candidataTema = (tema: TemaDaControllare): RicercaCandidata => ({
   soggetto: { genere: "tema", tema },
 });
 
-export const candidataGenerale = (): RicercaCandidata => ({
-  riferimento: { tipo: "generale" },
-  etichetta: "la Ricerca generale",
-  priorita: PRIORITA_GENERALE,
-  ultimaPartitaIl: null,
-  soggetto: { genere: "generale" },
-});
-
 export type SceltaRicerche = { daAvviare: RicercaCandidata[]; saltate: RicercaCandidata[] };
 
 const ultimaPartita = (r: RicercaCandidata): number => r.ultimaPartitaIl?.getTime() ?? -Infinity;
-const idRicerca = (r: RicercaCandidata): number => (r.riferimento.tipo === "generale" ? 0 : r.riferimento.id);
 
 // A parità di gruppo, prima le Ricerche mai partite e poi quelle partite meno di
 // recente: chi è saltato per tetto una settimana passa davanti la successiva.
 export function scegliRicerche(ricerche: readonly RicercaCandidata[], tetto: number): SceltaRicerche {
   const ordinate = [...ricerche].sort(
-    (a, b) => a.priorita - b.priorita || ultimaPartita(a) - ultimaPartita(b) || idRicerca(a) - idRicerca(b),
+    (a, b) => a.priorita - b.priorita || ultimaPartita(a) - ultimaPartita(b) || a.riferimento.id - b.riferimento.id,
   );
   return { daAvviare: ordinate.slice(0, tetto), saltate: ordinate.slice(tetto) };
 }
 
 // ---- Avvio ----
 
-// Come una Ricerca si registra: la Fonte o il Tema per id, oppure la generale.
-export type RiferimentoRicerca = { tipo: "fonte" | "tema"; id: number } | { tipo: "generale" };
+// Come una Ricerca si registra: la Fonte o il Tema per id.
+export type RiferimentoRicerca = { tipo: "fonte" | "tema"; id: number };
 
 export type NuovaEsecuzione = {
   avviataIl: Date;
@@ -151,29 +138,25 @@ export type DipendenzeEsecuzione = Omit<DipendenzeRicerca, "archivio"> & {
 
 export type EsitoAvvioEsecuzione =
   | { esito: "avviata"; avviataIl: Date; avviate: number; fallite: number; saltate: number }
-  | { esito: "gia_in_corso"; inCorsoDal: Date };
+  | { esito: "gia_in_corso"; inCorsoDal: Date }
+  // Niente da cercare: nessuna Fonte e nessun Tema monitorato.
+  | { esito: "nessuna_fonte" };
 
-const stessoRiferimento = (a: RiferimentoRicerca, b: RiferimentoRicerca) =>
-  a.tipo === b.tipo && (a.tipo === "generale" || (b.tipo !== "generale" && a.id === b.id));
+const stessoRiferimento = (a: RiferimentoRicerca, b: RiferimentoRicerca) => a.tipo === b.tipo && a.id === b.id;
 
-// L'unico punto in cui conta se è una Fonte, un Tema o la generale: l'avvio.
+// L'unico punto in cui conta se è una Fonte o un Tema: l'avvio.
 async function avviaRicercaCandidata({ soggetto }: RicercaCandidata, ricerca: RicercaRegistrata, deps: DipendenzeEsecuzione) {
   switch (soggetto.genere) {
     case "fonte":
       return avviaRicercaPerFonte(soggetto.fonte, ricerca, deps);
     case "tema":
-      return avviaRicercaPerTema(
-        { tipo: "tema", id: soggetto.tema.id, nome: soggetto.tema.nome, descrizione: soggetto.tema.descrizione },
-        ricerca,
-        deps,
-      );
-    case "generale":
-      return avviaRicercaPerTema({ tipo: "generale" }, ricerca, deps);
+      return avviaRicercaPerTema(soggetto.tema, ricerca, deps);
   }
 }
 
-// Avvia un'esecuzione: le Ricerche per Fonte, per Tema e la generale entro un
-// solo tetto, una dopo l'altra. Nessun retry: una Ricerca fallita si recupera
+// Avvia un'esecuzione: le Ricerche per Fonte e per Tema entro un solo tetto,
+// una dopo l'altra. La Ricerca generale non c'è più (#75): con l'ambito chiuso
+// rifaceva, meno a fondo, il lavoro delle Ricerche per Tema. Nessun retry: una Ricerca fallita si recupera
 // all'esecuzione successiva, perché la finestra temporale parte dall'ultima
 // Ricerca riuscita.
 export async function avviaEsecuzione(deps: DipendenzeEsecuzione): Promise<EsitoAvvioEsecuzione> {
@@ -183,8 +166,8 @@ export async function avviaEsecuzione(deps: DipendenzeEsecuzione): Promise<Esito
   const avviataIl = deps.ora();
   await deps.archivio.chiudiRicercheScadute(new Date(avviataIl.getTime() - ORE_SCADENZA * UN_ORA_MS), ERRORE_SCADUTA);
   const [fonti, temi] = await Promise.all([deps.archivio.fontiDaControllare(), deps.archivio.temiDaControllare()]);
-  // La generale non richiede né Fonti né Temi: c'è sempre qualcosa da cercare.
-  const candidate = [...fonti.map(candidataFonte), candidataGenerale(), ...temi.map(candidataTema)];
+  if (fonti.length === 0 && temi.length === 0) return { esito: "nessuna_fonte" };
+  const candidate = [...fonti.map(candidataFonte), ...temi.map(candidataTema)];
   const scelta = scegliRicerche(candidate, deps.tetto);
 
   const aperta = await deps.archivio.apriEsecuzione({
@@ -227,8 +210,8 @@ export async function avviaEsecuzione(deps: DipendenzeEsecuzione): Promise<Esito
 
 export type RicercaDellEsecuzione = {
   tipo: "per_fonte" | "per_tema";
-  // Nome della Fonte o del Tema; null se nel frattempo è stato eliminato e,
-  // per una Ricerca per Tema, per la Ricerca generale.
+  // Nome della Fonte o del Tema; null se nel frattempo è stato eliminato (o,
+  // nelle Esecuzioni prima della #75, per la Ricerca generale).
   fonte: string | null;
   esito: EsitoRicerca;
   notizieCreate: number;
@@ -248,7 +231,7 @@ function quante(n: number, singolare: string, plurale: string): string {
 }
 
 const nomi = (ricerche: readonly RicercaDellEsecuzione[]) =>
-  ricerche.map((r) => r.fonte ?? (r.tipo === "per_tema" ? "Ricerca generale" : "Fonte eliminata")).join(", ");
+  ricerche.map((r) => r.fonte ?? (r.tipo === "per_tema" ? "Tema eliminato" : "Fonte eliminata")).join(", ");
 
 // Le Ricerche di un'esecuzione hanno tutte lo stesso avvio: dopo 2 ore quelle
 // ancora in corso sono senza risposta (come per il blocco di nuovi avvii).
