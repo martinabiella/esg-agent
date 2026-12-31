@@ -1,8 +1,8 @@
 import { dominio } from "@/lib/ricerca-fonte";
-import { and, asc, desc, eq, gt, gte, inArray, isNull, lt, max, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, exists, gt, gte, inArray, isNotNull, isNull, lt, max, ne, sql } from "drizzle-orm";
 import { db } from "./index";
 import { fontiDaControllare } from "./fonti";
-import { attoNormativo, chiaveNomeFonte, esecuzioneRicerca, fonte, settore, tema } from "./schema";
+import { attoNormativo, attoTema, chiaveNomeFonte, esecuzioneRicerca, fonte, settore, tema } from "./schema";
 import type {
   ArchivioEsecuzioni,
   AperturaEsecuzione,
@@ -11,6 +11,7 @@ import type {
   TemaDaControllare,
   UltimaEsecuzione,
 } from "@/lib/esecuzione";
+import { type AttoSeguito, ETICHETTA_GIURISDIZIONE, type IterDaControllare, STATI_SEGUITI, gruppiIter } from "@/lib/ricerca-iter";
 import type { AttoDaCreare } from "@/lib/atti-nuovi";
 import type { CambioApplicato, StatoConfermato } from "@/lib/cambi-di-stato";
 import type { NotiziaDaSalvare } from "@/lib/ricerca-fonte";
@@ -75,6 +76,7 @@ export async function ultimaEsecuzione({ soloFonti = false }: { soloFonti?: bool
       esito: esecuzioneRicerca.esito,
       notizieCreate: esecuzioneRicerca.notizieCreate,
       attiCreati: esecuzioneRicerca.attiCreati,
+      giurisdizione: esecuzioneRicerca.giurisdizione,
     })
     .from(esecuzioneRicerca)
     .leftJoin(fonte, eq(fonte.id, esecuzioneRicerca.fonteId))
@@ -85,12 +87,18 @@ export async function ultimaEsecuzione({ soloFonti = false }: { soloFonti?: bool
         eq(esecuzioneRicerca.avviataIl, db.select({ il: max(esecuzioneRicerca.avviataIl) }).from(esecuzioneRicerca).where(perFonte)),
       ),
     )
-    .orderBy(asc(esecuzioneRicerca.tipo), asc(chiaveNomeFonte(fonte.nome)), asc(esecuzioneRicerca.id)),
+    .orderBy(asc(esecuzioneRicerca.tipo), asc(chiaveNomeFonte(fonte.nome)), asc(esecuzioneRicerca.giurisdizione), asc(esecuzioneRicerca.gruppo), asc(esecuzioneRicerca.id)),
   ]);
   if (righe.length === 0) return null;
   return {
     avviataIl: righe[0].avviataIl,
-    ricerche: righe.map(({ tipo, fonte, esito, notizieCreate, attiCreati }) => ({ tipo, fonte, esito, notizieCreate, attiCreati })),
+    ricerche: righe.map(({ tipo, fonte, esito, notizieCreate, attiCreati, giurisdizione }) => ({
+      tipo,
+      fonte: tipo === "per_iter" && giurisdizione ? `Iter ${ETICHETTA_GIURISDIZIONE[giurisdizione]}` : fonte,
+      esito,
+      notizieCreate,
+      attiCreati,
+    })),
   };
 }
 
@@ -293,9 +301,11 @@ async function apriEsecuzione({
   bloccanteDal,
 }: NuovaEsecuzione): Promise<AperturaEsecuzione> {
   const riga = (r: RiferimentoRicerca, esito: string) => ({
-    tipo: r.tipo === "fonte" ? "per_fonte" : "per_tema",
+    tipo: `per_${r.tipo}`,
     fonte_id: r.tipo === "fonte" ? r.id : null,
     tema_id: r.tipo === "tema" ? r.id : null,
+    giurisdizione: r.tipo === "iter" ? r.giurisdizione : null,
+    gruppo: r.tipo === "iter" ? r.id : null,
     esito,
   });
   const righe = [...daAvviare.map((r) => riga(r, "in_corso")), ...saltate.map((r) => riga(r, "saltata_per_tetto"))];
@@ -303,13 +313,15 @@ async function apriEsecuzione({
   const bloccanti = and(eq(esecuzioneRicerca.esito, "in_corso"), gt(esecuzioneRicerca.avviataIl, bloccanteDal));
   const [, registrate, [bloccante]] = await db.batch([
     db.execute(sql`SELECT pg_advisory_xact_lock(hashtext('esg-agent:avvio-esecuzione'))`),
-    db.execute<{ id: number; tipo: string; fonte_id: number | null; tema_id: number | null; esito: string }>(sql`
-      INSERT INTO esecuzione_ricerca (tipo, fonte_id, tema_id, avviata_il, esito, terminata_il)
-      SELECT r.tipo, r.fonte_id, r.tema_id, ${avviata}::timestamp, r.esito,
+    db.execute<{ id: number; tipo: string; fonte_id: number | null; tema_id: number | null; giurisdizione: "ue" | "italia" | null; gruppo: number | null; esito: string }>(sql`
+      INSERT INTO esecuzione_ricerca (tipo, fonte_id, tema_id, giurisdizione, gruppo, avviata_il, esito, terminata_il)
+      SELECT r.tipo, r.fonte_id, r.tema_id, r.giurisdizione, r.gruppo, ${avviata}::timestamp, r.esito,
         CASE WHEN r.esito = 'saltata_per_tetto' THEN ${avviata}::timestamp END
-      FROM jsonb_to_recordset(${JSON.stringify(righe)}::jsonb) AS r(tipo tipo_ricerca, fonte_id int, tema_id int, esito esito_ricerca)
+      FROM jsonb_to_recordset(${JSON.stringify(righe)}::jsonb) AS r(
+        tipo tipo_ricerca, fonte_id int, tema_id int, giurisdizione giurisdizione, gruppo int, esito esito_ricerca
+      )
       WHERE NOT EXISTS (SELECT 1 FROM ${esecuzioneRicerca} WHERE ${bloccanti})
-      RETURNING id, tipo, fonte_id, tema_id, esito
+      RETURNING id, tipo, fonte_id, tema_id, giurisdizione, gruppo, esito
     `),
     db.select({ il: max(esecuzioneRicerca.avviataIl).as("il") }).from(esecuzioneRicerca).where(bloccanti),
   ]);
@@ -322,9 +334,11 @@ async function apriEsecuzione({
       .filter((r) => r.esito === "in_corso")
       .map((r) => ({
         riferimento:
-          r.fonte_id !== null
-            ? { tipo: "fonte" as const, id: Number(r.fonte_id) }
-            : { tipo: "tema" as const, id: Number(r.tema_id) },
+          r.giurisdizione !== null
+            ? { tipo: "iter" as const, giurisdizione: r.giurisdizione, id: Number(r.gruppo) }
+            : r.fonte_id !== null
+              ? { tipo: "fonte" as const, id: Number(r.fonte_id) }
+              : { tipo: "tema" as const, id: Number(r.tema_id) },
         ricercaId: Number(r.id),
       })),
   };
@@ -350,6 +364,62 @@ async function temiDaControllare(): Promise<TemaDaControllare[]> {
   return temi;
 }
 
+// Gli Atti seguiti (ADR 0005): non Non rilevanti, in almeno un Tema monitorato,
+// in uno Stato dell'iter aperto, con identificativo ufficiale. Divisi in gruppi
+// per Giurisdizione, con l'avvio dell'ultima Ricerca di quel gruppo partita
+// davvero (non saltata per tetto).
+export async function attiSeguiti(): Promise<AttoSeguito[]> {
+  // Gli alias fanno uscire le stesse chiavi anche dai test, che leggono le righe grezze.
+  const [atti] = await db.batch([
+    db
+      .select({
+        id: sql<number>`${attoNormativo.id}`.as("id"),
+        giurisdizione: sql<AttoSeguito["giurisdizione"]>`${attoNormativo.giurisdizione}`.as("giurisdizione"),
+        identificativo: sql<string>`${attoNormativo.identificativoUfficiale}`.as("identificativo"),
+        titolo: sql<string>`${attoNormativo.titolo}`.as("titolo"),
+        stato: sql<AttoSeguito["stato"]>`${attoNormativo.stato}`.as("stato"),
+        ultimaDataStato: sql<string | null>`(SELECT max(s.data)::text FROM stato_storico s WHERE s.atto_id = atto_normativo.id)`.as("ultimaDataStato"),
+      })
+      .from(attoNormativo)
+      .where(
+        and(
+          eq(attoNormativo.nonRilevante, false),
+          inArray(attoNormativo.stato, [...STATI_SEGUITI]),
+          isNotNull(attoNormativo.identificativoUfficiale),
+          exists(
+            db
+              .select({ uno: sql`1` })
+              .from(attoTema)
+              .innerJoin(tema, eq(tema.id, attoTema.temaId))
+              .where(and(eq(attoTema.attoId, attoNormativo.id), eq(tema.monitorato, true))),
+          ),
+        ),
+      )
+      .orderBy(asc(attoNormativo.id)),
+  ]);
+  return atti;
+}
+
+async function iterDaControllare(): Promise<IterDaControllare[]> {
+  const gruppi = gruppiIter(await attiSeguiti());
+  if (gruppi.length === 0) return [];
+  const [partite] = await db.batch([
+    db
+      .select({
+        giurisdizione: esecuzioneRicerca.giurisdizione,
+        gruppo: esecuzioneRicerca.gruppo,
+        il: max(esecuzioneRicerca.avviataIl).as("il"),
+      })
+      .from(esecuzioneRicerca)
+      .where(and(eq(esecuzioneRicerca.tipo, "per_iter"), ne(esecuzioneRicerca.esito, "saltata_per_tetto")))
+      .groupBy(esecuzioneRicerca.giurisdizione, esecuzioneRicerca.gruppo),
+  ]);
+  return gruppi.map((g) => ({
+    ...g,
+    ultimaPartitaIl: partite.find((p) => p.giurisdizione === g.giurisdizione && Number(p.gruppo) === g.numero)?.il ?? null,
+  }));
+}
+
 export const archivioRicerche: ArchivioEsecuzioni = {
   async ultimaRicercaRiuscitaPerTema(temaId) {
     return (await ultimaRicercaRiuscitaPerTema(temaId))?.avviataIl ?? null;
@@ -357,6 +427,7 @@ export const archivioRicerche: ArchivioEsecuzioni = {
 
   fontiDaControllare,
   temiDaControllare,
+  iterDaControllare,
   apriEsecuzione,
 
   async chiudiRicercheScadute(avviatePrima, errore) {

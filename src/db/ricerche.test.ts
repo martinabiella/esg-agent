@@ -232,3 +232,85 @@ test("ultimaEsecuzione: con soloFonti un'Esecuzione di soli Temi non prende il p
   assert.deepEqual(globale?.ricerche.map((r) => r.tipo), ["per_tema"]);
   assert.deepEqual(fonti?.ricerche.map((r) => r.tipo), ["per_fonte"]);
 });
+
+test("iterDaControllare: solo Atti non Non rilevanti, in un Tema monitorato, in uno Stato aperto, con identificativo", async (t) => {
+  const postgres = await postgresDiProva(t);
+  const { archivioRicerche } = await import("./ricerche");
+  await postgres.exec(`
+    INSERT INTO tema (id, nome, monitorato) VALUES (1, 'Clima', true), (2, 'Rumore', false);
+    INSERT INTO atto_normativo (id, titolo, identificativo_ufficiale, giurisdizione, tipo, stato, non_rilevante) VALUES
+      (1, 'Seguito UE', 'COM(2025) 1', 'ue', 'direttiva', 'proposta', false),
+      (2, 'Seguito IT', 'DDL 10', 'italia', 'disegno_di_legge', 'approvato', false),
+      (3, 'Non rilevante', 'COM(2025) 3', 'ue', 'direttiva', 'proposta', true),
+      (4, 'Tema non monitorato', 'COM(2025) 4', 'ue', 'direttiva', 'proposta', false),
+      (5, 'In vigore', 'COM(2025) 5', 'ue', 'direttiva', 'in_vigore', false),
+      (6, 'Senza identificativo', NULL, 'ue', 'direttiva', 'proposta', false);
+    INSERT INTO atto_tema (atto_id, tema_id) VALUES (1, 1), (2, 1), (3, 1), (4, 2), (5, 1), (6, 1);
+    INSERT INTO stato_storico (atto_id, stato, data, provenienza) VALUES (1, 'proposta', '2026-01-10', 'agente');
+  `);
+
+  const iter = await archivioRicerche.iterDaControllare();
+
+  assert.deepEqual(
+    iter.map((g) => [g.giurisdizione, g.numero, g.ultimaPartitaIl, g.atti.map((a) => [a.id, a.identificativo, a.stato, a.ultimaDataStato])]),
+    [
+      ["italia", 1, null, [[2, "DDL 10", "approvato", null]]],
+      ["ue", 1, null, [[1, "COM(2025) 1", "proposta", "2026-01-10"]]],
+    ],
+  );
+});
+
+test("apriEsecuzione e iterDaControllare: la Ricerca di iter si registra con Giurisdizione e gruppo, l'ultima partita esclude le saltate", async (t) => {
+  const postgres = await postgresDiProva(t);
+  const { archivioRicerche } = await import("./ricerche");
+  await postgres.exec(`
+    INSERT INTO tema (id, nome, monitorato) VALUES (1, 'Clima', true);
+    INSERT INTO atto_normativo (id, titolo, identificativo_ufficiale, giurisdizione, tipo, stato) VALUES
+      (1, 'Seguito UE', 'COM(2025) 1', 'ue', 'direttiva', 'proposta');
+    INSERT INTO atto_tema (atto_id, tema_id) VALUES (1, 1);
+  `);
+
+  const apertura = await archivioRicerche.apriEsecuzione({
+    avviataIl: AVVIO,
+    daAvviare: [{ tipo: "iter", giurisdizione: "ue", id: 1 }],
+    saltate: [],
+    bloccanteDal: DUE_ORE_PRIMA,
+  });
+  assert.equal(apertura.esito, "aperta");
+  if (apertura.esito !== "aperta") return;
+  assert.deepEqual(apertura.ricerche.map((r) => r.riferimento), [{ tipo: "iter", giurisdizione: "ue", id: 1 }]);
+  await postgres.exec(`UPDATE esecuzione_ricerca SET esito = 'completata'`);
+  await archivioRicerche.apriEsecuzione({
+    avviataIl: new Date(AVVIO.getTime() + 7 * 24 * 60 * 60 * 1000),
+    daAvviare: [],
+    saltate: [{ tipo: "iter", giurisdizione: "ue", id: 1 }],
+    bloccanteDal: AVVIO,
+  });
+
+  const [gruppo] = await archivioRicerche.iterDaControllare();
+  assert.deepEqual(gruppo.ultimaPartitaIl, comeLetta(AVVIO.toISOString()));
+});
+
+test("ultimaEsecuzione: la Ricerca di iter porta il nome «Iter» e la Giurisdizione", async (t) => {
+  const postgres = await postgresDiProva(t);
+  const { archivioRicerche } = await import("./ricerche");
+  await archivioRicerche.apriEsecuzione({
+    avviataIl: AVVIO,
+    daAvviare: [{ tipo: "iter", giurisdizione: "italia", id: 1 }],
+    saltate: [],
+    bloccanteDal: DUE_ORE_PRIMA,
+  });
+  void postgres;
+
+  const { ultimaEsecuzione } = await import("./ricerche");
+  const ultima = await ultimaEsecuzione();
+
+  assert.deepEqual(ultima?.ricerche.map((r) => [r.tipo, r.fonte]), [["per_iter", "Iter Italia"]]);
+});
+
+test("il check della Ricerca di iter: senza Giurisdizione o con una Fonte non si registra", async (t) => {
+  const postgres = await postgresDiProva(t);
+  await postgres.exec(`INSERT INTO tema (id, nome) VALUES (1, 'Clima')`);
+  await assert.rejects(postgres.exec(`INSERT INTO esecuzione_ricerca (tipo) VALUES ('per_iter')`));
+  await assert.rejects(postgres.exec(`INSERT INTO esecuzione_ricerca (tipo, giurisdizione, gruppo) VALUES ('per_tema', 'ue', 1)`));
+});

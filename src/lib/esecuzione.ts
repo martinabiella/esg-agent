@@ -4,6 +4,8 @@
 // Vocabolario: vedi GLOSSARY.md
 
 import { TIPI_FONTE } from "./fonte";
+import { ETICHETTA_GIURISDIZIONE, type IterDaControllare, avviaRicercaPerIter } from "./ricerca-iter";
+import type { GiurisdizioneAtto } from "./tipi-atto";
 import { type TemaDaCercare, avviaRicercaPerTema } from "./ricerca-tema";
 import {
   type ArchivioRicerche,
@@ -49,7 +51,7 @@ export type FonteDaControllare = FonteRicerca & {
   ultimaPartitaIl: Date | null;
 };
 
-// Una Ricerca candidata all'esecuzione: per Fonte o per Tema. Riferimento,
+// Una Ricerca candidata all'esecuzione: per Fonte, per Tema o di iter. Riferimento,
 // etichetta e priorità si ricavano una volta sola, qui; la distinzione resta
 // nel soggetto, che serve solo all'avvio.
 // ultimaPartitaIl: avvio dell'ultima Ricerca partita davvero (non saltata per
@@ -64,16 +66,19 @@ export type RicercaCandidata = {
   ultimaPartitaIl: Date | null;
   soggetto:
     | { genere: "fonte"; fonte: FonteDaControllare }
-    | { genere: "tema"; tema: TemaDaControllare };
+    | { genere: "tema"; tema: TemaDaControllare }
+    | { genere: "iter"; iter: IterDaControllare };
 };
 
-// Gruppi di priorità: Fonti ufficiali, Fonti editoriali, Temi.
-const PRIORITA_TEMA = TIPI_FONTE.length;
+// Gruppi di priorità: l'iter degli Atti seguiti (ADR 0005), Fonti ufficiali,
+// Fonti editoriali, Temi. Le Fonti partono da 1 per lasciare il posto all'iter.
+const PRIORITA_ITER = 0;
+const PRIORITA_TEMA = TIPI_FONTE.length + 1;
 
 export const candidataFonte = (fonte: FonteDaControllare): RicercaCandidata => ({
   riferimento: { tipo: "fonte", id: fonte.id },
   etichetta: `la Fonte ${fonte.id}`,
-  priorita: TIPI_FONTE.indexOf(fonte.tipo),
+  priorita: TIPI_FONTE.indexOf(fonte.tipo) + 1,
   ultimaPartitaIl: fonte.ultimaPartitaIl,
   soggetto: { genere: "fonte", fonte },
 });
@@ -84,6 +89,14 @@ export const candidataTema = (tema: TemaDaControllare): RicercaCandidata => ({
   priorita: PRIORITA_TEMA,
   ultimaPartitaIl: tema.ultimaPartitaIl,
   soggetto: { genere: "tema", tema },
+});
+
+export const candidataIter = (iter: IterDaControllare): RicercaCandidata => ({
+  riferimento: { tipo: "iter", giurisdizione: iter.giurisdizione, id: iter.numero },
+  etichetta: `l'iter ${ETICHETTA_GIURISDIZIONE[iter.giurisdizione]} (gruppo ${iter.numero})`,
+  priorita: PRIORITA_ITER,
+  ultimaPartitaIl: iter.ultimaPartitaIl,
+  soggetto: { genere: "iter", iter },
 });
 
 export type SceltaRicerche = { daAvviare: RicercaCandidata[]; saltate: RicercaCandidata[] };
@@ -101,8 +114,11 @@ export function scegliRicerche(ricerche: readonly RicercaCandidata[], tetto: num
 
 // ---- Avvio ----
 
-// Come una Ricerca si registra: la Fonte o il Tema per id.
-export type RiferimentoRicerca = { tipo: "fonte" | "tema"; id: number };
+// Come una Ricerca si registra: la Fonte o il Tema per id; l'iter per
+// Giurisdizione e numero del gruppo (id).
+export type RiferimentoRicerca =
+  | { tipo: "fonte" | "tema"; id: number }
+  | { tipo: "iter"; giurisdizione: GiurisdizioneAtto; id: number };
 
 export type NuovaEsecuzione = {
   avviataIl: Date;
@@ -121,6 +137,8 @@ export interface ArchivioEsecuzioni extends ArchivioRicerche {
   fontiDaControllare(): Promise<FonteDaControllare[]>;
   // Solo i Temi monitorati.
   temiDaControllare(): Promise<TemaDaControllare[]>;
+  // I gruppi di Atti seguiti, per Giurisdizione; vuoto se non ce ne sono.
+  iterDaControllare(): Promise<IterDaControllare[]>;
   // Atomica: se nessuna Ricerca avviata dopo bloccanteDal è ancora in corso,
   // registra le Ricerche dell'esecuzione, tutte con lo stesso avviata_il: in
   // corso senza run quelle da avviare, saltate per tetto le altre. Due avvii
@@ -139,22 +157,25 @@ export type DipendenzeEsecuzione = Omit<DipendenzeRicerca, "archivio"> & {
 export type EsitoAvvioEsecuzione =
   | { esito: "avviata"; avviataIl: Date; avviate: number; fallite: number; saltate: number }
   | { esito: "gia_in_corso"; inCorsoDal: Date }
-  // Niente da cercare: nessuna Fonte e nessun Tema monitorato.
+  // Niente da cercare: nessuna Fonte, nessun Tema monitorato, nessun Atto seguito.
   | { esito: "nessuna_fonte" };
 
-const stessoRiferimento = (a: RiferimentoRicerca, b: RiferimentoRicerca) => a.tipo === b.tipo && a.id === b.id;
+const stessoRiferimento = (a: RiferimentoRicerca, b: RiferimentoRicerca) =>
+  a.tipo === b.tipo && a.id === b.id && (a.tipo !== "iter" || (b.tipo === "iter" && a.giurisdizione === b.giurisdizione));
 
-// L'unico punto in cui conta se è una Fonte o un Tema: l'avvio.
+// L'unico punto in cui conta il genere della Ricerca: l'avvio.
 async function avviaRicercaCandidata({ soggetto }: RicercaCandidata, ricerca: RicercaRegistrata, deps: DipendenzeEsecuzione) {
   switch (soggetto.genere) {
     case "fonte":
       return avviaRicercaPerFonte(soggetto.fonte, ricerca, deps);
     case "tema":
       return avviaRicercaPerTema(soggetto.tema, ricerca, deps);
+    case "iter":
+      return avviaRicercaPerIter(soggetto.iter, ricerca, deps);
   }
 }
 
-// Avvia un'esecuzione: le Ricerche per Fonte e per Tema entro un solo tetto,
+// Avvia un'esecuzione: le Ricerche di iter, per Fonte e per Tema entro un solo tetto,
 // una dopo l'altra. La Ricerca generale non c'è più (#75): con l'ambito chiuso
 // rifaceva, meno a fondo, il lavoro delle Ricerche per Tema. Nessun retry: una Ricerca fallita si recupera
 // all'esecuzione successiva, perché la finestra temporale parte dall'ultima
@@ -165,9 +186,13 @@ export async function avviaEsecuzione(deps: DipendenzeEsecuzione): Promise<Esito
   void deps.urlWebhook;
   const avviataIl = deps.ora();
   await deps.archivio.chiudiRicercheScadute(new Date(avviataIl.getTime() - ORE_SCADENZA * UN_ORA_MS), ERRORE_SCADUTA);
-  const [fonti, temi] = await Promise.all([deps.archivio.fontiDaControllare(), deps.archivio.temiDaControllare()]);
-  if (fonti.length === 0 && temi.length === 0) return { esito: "nessuna_fonte" };
-  const candidate = [...fonti.map(candidataFonte), ...temi.map(candidataTema)];
+  const [fonti, temi, iter] = await Promise.all([
+    deps.archivio.fontiDaControllare(),
+    deps.archivio.temiDaControllare(),
+    deps.archivio.iterDaControllare(),
+  ]);
+  if (fonti.length === 0 && temi.length === 0 && iter.length === 0) return { esito: "nessuna_fonte" };
+  const candidate = [...iter.map(candidataIter), ...fonti.map(candidataFonte), ...temi.map(candidataTema)];
   const scelta = scegliRicerche(candidate, deps.tetto);
 
   const aperta = await deps.archivio.apriEsecuzione({
@@ -209,9 +234,10 @@ export async function avviaEsecuzione(deps: DipendenzeEsecuzione): Promise<Esito
 // L'unica traccia del log nella UI: accanto al pulsante «Avvia ricerca ora».
 
 export type RicercaDellEsecuzione = {
-  tipo: "per_fonte" | "per_tema";
+  tipo: "per_fonte" | "per_tema" | "per_iter";
   // Nome della Fonte o del Tema; null se nel frattempo è stato eliminato (o,
-  // nelle Esecuzioni prima della #75, per la Ricerca generale).
+  // nelle Esecuzioni prima della #75, per la Ricerca generale). Per l'iter, la
+  // Giurisdizione («Iter Italia»).
   fonte: string | null;
   esito: EsitoRicerca;
   notizieCreate: number;
@@ -230,6 +256,9 @@ function quante(n: number, singolare: string, plurale: string): string {
   return `${n} ${n === 1 ? singolare : plurale}`;
 }
 
+// «A», «A e B», «A, B e C».
+const elenco = (voci: string[]) => (voci.length < 2 ? voci.join("") : `${voci.slice(0, -1).join(", ")} e ${voci[voci.length - 1]}`);
+
 const nomi = (ricerche: readonly RicercaDellEsecuzione[]) =>
   ricerche.map((r) => r.fonte ?? (r.tipo === "per_tema" ? "Tema eliminato" : "Fonte eliminata")).join(", ");
 
@@ -240,6 +269,7 @@ export function esitoEsecuzione({ avviataIl, ricerche }: UltimaEsecuzione, ora: 
   const inCorso = partite.filter((r) => r.esito === "in_corso");
   const saltate = ricerche.length - partite.length;
   const conTemi = ricerche.some((r) => r.tipo === "per_tema");
+  const conIter = ricerche.some((r) => r.tipo === "per_iter");
   const frasi: string[] = [];
   let stato: EsitoEsecuzione["stato"];
 
@@ -253,14 +283,15 @@ export function esitoEsecuzione({ avviataIl, ricerche }: UltimaEsecuzione, ora: 
     const temi = quante(completate.filter((r) => r.tipo === "per_tema").length, "Ricerca per Tema", "Ricerche per Tema");
     const fallite = partite.filter((r) => r.esito === "fallita");
     const notizie = completate.reduce((somma, r) => somma + r.notizieCreate, 0);
+    const iter = quante(completate.filter((r) => r.tipo === "per_iter").length, "Ricerca di iter", "Ricerche di iter");
     const attiNuovi = completate.reduce((somma, r) => somma + r.attiCreati, 0);
     stato = fallite.length > 0 || inCorso.length > 0 ? "fonti_non_leggibili" : "completata";
     frasi.push(
-      `${conTemi ? `${fonti} e ${temi}` : fonti}, ${quante(notizie, "Notizia nuova", "Notizie nuove")}, ${quante(attiNuovi, "Atto nuovo", "Atti nuovi")}.`,
+      `${elenco([fonti, ...(conTemi ? [temi] : []), ...(conIter ? [iter] : [])])}, ${quante(notizie, "Notizia nuova", "Notizie nuove")}, ${quante(attiNuovi, "Atto nuovo", "Atti nuovi")}.`,
     );
     if (fallite.length > 0) frasi.push(`Non leggibili: ${nomi(fallite)}.`);
     if (inCorso.length > 0) frasi.push(`Senza risposta: ${nomi(inCorso)}.`);
   }
-  if (saltate > 0) frasi.push(`${conTemi ? quante(saltate, "Ricerca saltata", "Ricerche saltate") : quante(saltate, "Fonte saltata", "Fonti saltate")} per tetto.`);
+  if (saltate > 0) frasi.push(`${conTemi || conIter ? quante(saltate, "Ricerca saltata", "Ricerche saltate") : quante(saltate, "Fonte saltata", "Fonti saltate")} per tetto.`);
   return { stato, avviataIl, descrizione: frasi.join(" ") };
 }

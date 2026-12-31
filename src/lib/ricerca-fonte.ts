@@ -422,7 +422,8 @@ export async function elaboraWebhook(evento: unknown, deps: DipendenzeRicerca): 
   for (const s of output.scartate) {
     console.warn(`Run Parallel ${runId}: Notizia ${s.posizione} scartata (${s.motivo})`);
   }
-  if (output.notizie.length === 0 && output.scartate.length > 0) {
+  const perIter = risultato.metadata?.iter_giurisdizione !== undefined;
+  if (!perIter && output.notizie.length === 0 && output.scartate.length > 0) {
     return fallita("Parallel ha restituito solo Notizie non valide.");
   }
 
@@ -440,17 +441,24 @@ export async function elaboraWebhook(evento: unknown, deps: DipendenzeRicerca): 
   // Prima di decidere gli Atti nuovi: un Atto nasce solo come oggetto di una
   // Notizia che si salva (lo troverà comunque la Ricerca di quella Fonte).
   const perTema = risultato.metadata?.fonte_tipo === undefined && risultato.metadata?.tema_nome !== undefined;
+  // Una Ricerca di iter (src/lib/ricerca-iter.ts) vale solo per i cambi di Stato
+  // e le conferme degli Atti dell'elenco inviato: niente Notizie né Atti nuovi,
+  // anche se l'agente li riporta.
+  const idIter = perIter ? new Set(String(risultato.metadata?.iter_atti ?? "").split(",").map(Number)) : null;
   const dominiFonti = perTema ? await deps.archivio.dominiFonti() : [];
-  const notizie = output.notizie.filter((n) => !dominiFonti.some((d) => appartieneAlDominio(n.url, d)));
-  const escluse = output.notizie.length - notizie.length;
-  const [atti, settori, stati, ambito] = await Promise.all([
+  const notizie = perIter ? [] : output.notizie.filter((n) => !dominiFonti.some((d) => appartieneAlDominio(n.url, d)));
+  const escluse = perIter ? 0 : output.notizie.length - notizie.length;
+  const [cataloghi, settori, stati, ambito] = await Promise.all([
     deps.archivio.attiCatalogo(),
     deps.archivio.settoriCatalogo(),
     deps.archivio.statiAtti(),
     deps.archivio.ambito(),
   ]);
+  // Per l'iter il catalogo si riduce all'elenco: un Atto fuori elenco, anche se
+  // l'agente ne riporta lo Stato, risulta «non in catalogo» e si ignora.
+  const atti = idIter ? cataloghi.filter((a) => idIter.has(a.id)) : cataloghi;
   const { daCreare, scartati } = decidiAttiNuovi(
-    output.candidati,
+    perIter ? [] : output.candidati,
     atti,
     settori,
     deps.ora(),
