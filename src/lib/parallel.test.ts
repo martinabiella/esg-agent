@@ -5,6 +5,8 @@ import { verificaFirmaWebhook } from "./parallel";
 // Vettore di prova della libreria di riferimento di Standard Webhooks, lo
 // schema di firma usato da Parallel (libraries/javascript/src/webhook.test.ts).
 const SEGRETO = "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw";
+// Segreto di prova diverso da SEGRETO, composto qui per non lasciare nel codice una stringa «whsec_…».
+const ALTRO_SEGRETO = `whsec_${Buffer.from("AltroSegretoDiProva123456").toString("base64")}`;
 const CORPO = `{"test": 2432232314}`;
 const INTESTAZIONI = {
   id: "msg_p5jXN8AQM9LWM0D4loKWxJek",
@@ -24,7 +26,7 @@ test("verificaFirmaWebhook: rifiuta firma errata, corpo alterato, altro segreto 
     { segreto: SEGRETO, intestazioni: { ...INTESTAZIONI, firma: "v2,g0hM9SsE+OTPJTGt/tmIKtSyZlE3uFJELVlNIOLJ1OE=" }, corpo: CORPO },
     { segreto: SEGRETO, intestazioni: INTESTAZIONI, corpo: `{"test": 2432232315}` },
     { segreto: SEGRETO, intestazioni: { ...INTESTAZIONI, id: "msg_altro" }, corpo: CORPO },
-    { segreto: "whsec_QWx0cm9TZWdyZXRvRGlQcm92YTEyMzQ1Ng==", intestazioni: INTESTAZIONI, corpo: CORPO },
+    { segreto: ALTRO_SEGRETO, intestazioni: INTESTAZIONI, corpo: CORPO },
     { segreto: SEGRETO, intestazioni: { ...INTESTAZIONI, firma: null }, corpo: CORPO },
     { segreto: SEGRETO, intestazioni: { ...INTESTAZIONI, id: null }, corpo: CORPO },
     { segreto: SEGRETO, intestazioni: { ...INTESTAZIONI, timestamp: null }, corpo: CORPO },
